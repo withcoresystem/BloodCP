@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BloodCP · VM Console</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    const qt = q.get('theme');
+    const stored = localStorage.getItem('bloodcp-theme');
+    const theme = (qt === 'light' || qt === 'dark') ? qt : ((stored === 'light' || stored === 'dark') ? stored : 'dark');
+    document.documentElement.dataset.theme = theme;
+    if (qt === 'light' || qt === 'dark') localStorage.setItem('bloodcp-theme', qt);
+  } catch (_) {}
+})();
+</script>
+<link rel="stylesheet" href="/styles.css">
+<style>
+  html, body { height: 100%; overflow: hidden; background: #05060a; }
+  html[data-theme="light"], html[data-theme="light"] body { background: #f4f4f7; }
+  html[data-theme="light"] .vm-console-shell { background: #eef0f5; }
+  .vm-detach-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; color: #cbd0e2; z-index: 4; }
+  .vm-detach-message b { font-size: 16px; color: #fff; }
+  .vm-detach-message span { font-size: 13px; max-width: 560px; line-height: 1.5; }
+  .vm-detach-message[hidden] { display: none; }
+  .vm-mini-console.off .vm-detach-message { position: static; }
+</style>
+</head>
+<body>
+<div class="vm-console-shell" id="shell" tabindex="-1">
+  <div class="vm-console-bar" id="bar">
+    <div class="vm-console-id">
+      <span class="vm-console-live" id="live"></span>
+      <span class="vm-console-name" id="vname">VM</span>
+      <span class="vm-console-status" id="status">Connecting…</span>
+      <span class="vm-console-frame" id="frame"></span>
+    </div>
+    <div class="vm-console-actions">
+      <div class="vm-menu-wrap">
+        <button class="vm-tb-btn" id="sendkey-btn" type="button" aria-haspopup="true" aria-expanded="false">Send Key <span class="vm-caret">▾</span></button>
+        <div class="vm-menu" id="sendkey-menu" hidden>
+          <button type="button" data-key="ctrl-alt-del">Ctrl+Alt+Del</button>
+          <button type="button" data-key="ctrl-alt-backspace">Ctrl+Alt+Backspace</button>
+          <button type="button" data-key="printscreen">PrintScreen</button>
+          <div class="vm-menu-sep"></div>
+          <div class="vm-fkeys" id="fkeys"></div>
+        </div>
+      </div>
+      <div class="vm-menu-wrap">
+        <button class="vm-tb-btn" id="view-btn" type="button" aria-haspopup="true" aria-expanded="false">View <span class="vm-caret">▾</span></button>
+        <div class="vm-menu" id="view-menu" hidden>
+          <button type="button" data-view="fit"><span class="vm-check">✓</span>Fit window</button>
+          <button type="button" data-view="actual"><span class="vm-check"></span>Actual size</button>
+          <div class="vm-menu-sep"></div>
+          <button type="button" data-view="lowlatency"><span class="vm-check"></span>Low latency (reduce quality)</button>
+          <button type="button" data-view="dot"><span class="vm-check"></span>Show pointer dot</button>
+        </div>
+      </div>
+      <span class="vm-console-sep"></span>
+      <button class="vm-tb-btn" id="grab" type="button">Grab</button>
+      <button class="vm-tb-btn" id="reconnect" type="button">Reconnect</button>
+      <button class="vm-tb-btn" id="screenshot" type="button">Screenshot</button>
+      <button class="vm-tb-btn" id="fullscreen" type="button" title="Fullscreen — hides browser bars">Fullscreen</button>
+      <button class="vm-tb-btn" id="hide-toolbar" type="button" aria-label="Hide toolbar (F9)">Hide UI</button>
+      <span class="vm-console-sep"></span>
+      <button class="vm-tb-btn vm-tb-danger" id="close" type="button">Close</button>
+    </div>
+  </div>
+  <button class="vm-console-reveal" id="reveal" type="button" hidden>Show toolbar (F9)</button>
+  <div class="vm-console-stage">
+    <div class="vm-detach-message" id="message" hidden></div>
+    <iframe id="vnc" class="vm-console-frame" title="Virtual machine console" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+    <div class="vm-console-loading" id="loading"><span class="vm-spinner"></span><span id="loading-text">Connecting to console…</span></div>
+  </div>
+</div>
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const name = (new URLSearchParams(location.search).get('name') || '').trim();
+  const shell = $('#shell'), bar = $('#bar'), frame = $('#vnc');
+  const VK = { CTRL: 0xFFE3, ALT: 0xFFE9, BACKSPACE: 0xFF08, PRINT: 0xFF61, F1: 0xFFBE };
+  const state = { name, connected: false, lowLatency: false, pointerDot: false, fit: true, hiddenToolbar: false, grabbed: false, clipRfb: null, loadingTimer: 0, frameDoc: null };
+  function showMessage(title, detail) {
+    const box = $('#message');
+    box.innerHTML = `<b>${title.replace(/[&<>]/g, '')}</b><span>${String(detail || '').replace(/[&<>]/g, '')}</span>`;
+    box.hidden = false;
+    $('#loading').hidden = true;
+    setLive('error');
+  }
+  function setLive(kind) { const el = $('#live'); if (el) el.className = `vm-console-live ${kind || ''}`; }
+  function setStatus(text, kind) {
+    $('#status').textContent = text;
+    setLive(kind || '');
+    const loading = $('#loading');
+    if (kind === 'connected') loading.hidden = true;
+    else {
+      loading.hidden = false;
+      $('#loading-text').textContent = text || 'Connecting to console…';
+    }
+  }
+  function injectStyle(win) {
+    try {
+      const doc = win.document;
+      if (!doc || doc.getElementById('bloodcp-native-chrome')) return true;
+      const st = doc.createElement('style');
+      st.id = 'bloodcp-native-chrome';
+      st.textContent = '#noVNC_control_bar_anchor, #noVNC_control_bar, #noVNC_control_bar_hint, #noVNC_status, #noVNC_connect_dlg, #noVNC_transition, #noVNC_hint_anchor, .noVNC_connect_layer, #noVNC_fallback_error { display: none !important; } html, body { background: #000 !important; overflow: hidden; width: 100%; height: 100%; margin: 0; } #noVNC_container { width: 100% !important; height: 100% !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; }';
+      (doc.head || doc.documentElement).appendChild(st);
+      return true;
+    } catch (_) { return false; }
+  }
+  function frameWin() { try { return frame.contentWindow; } catch (_) { return null; } }
+  function rfb() { const w = frameWin(); try { return (w && w.vemuUI && w.vemuUI.rfb) || null; } catch (_) { return null; } }
+  function rfbAction(fn) {
+    const r = rfb();
+    if (!r) return;
+    try { fn(r, frameWin()); } catch (_) {}
+  }
+  function closeMenus() {
+    document.querySelectorAll('.vm-menu').forEach((m) => { m.hidden = true; });
+    ['sendkey-btn', 'view-btn'].forEach((id) => { const b = $('#' + id); if (b) b.setAttribute('aria-expanded', 'false'); });
+  }
+  function toggleMenu(btnId, menuId) {
+    const menu = $('#' + menuId), btn = $('#' + btnId);
+    if (!menu || !btn) return;
+    const open = menu.hidden;
+    closeMenus();
+    if (open) { menu.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
+  }
+  function updateViewMenu() {
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      const v = btn.dataset.view;
+      const on = v === 'fit' ? state.fit : v === 'actual' ? !state.fit : v === 'lowlatency' ? state.lowLatency : v === 'dot' ? state.pointerDot : false;
+      const c = btn.querySelector('.vm-check'); if (c) c.textContent = on ? '✓' : '';
+      btn.classList.toggle('active', on);
+    });
+  }
+  function setView(which) {
+    const win = frameWin();
+    if (which === 'fit' || which === 'actual') {
+      state.fit = which === 'fit';
+      try { if (win && win.vemuSetResize) win.vemuSetResize(state.fit ? 'scale' : 'off'); } catch (_) {}
+    } else if (which === 'lowlatency') {
+      state.lowLatency = !state.lowLatency;
+      rfbAction((r) => { r.qualityLevel = state.lowLatency ? 5 : 6; r.compressionLevel = state.lowLatency ? 0 : 2; });
+    } else if (which === 'dot') {
+      state.pointerDot = !state.pointerDot;
+      try {
+        if (win && win.vemuSetShowDot) win.vemuSetShowDot(state.pointerDot);
+        else rfbAction((r) => { r.showDotCursor = state.pointerDot; });
+      } catch (_) {}
+    }
+    updateViewMenu();
+  }
+  function sendNamedKey(key) {
+    if (key === 'ctrl-alt-del') { rfbAction((r) => r.sendCtrlAltDel()); return; }
+    if (key === 'ctrl-alt-backspace') { sendChord([[VK.CTRL, 'ControlLeft'], [VK.ALT, 'AltLeft'], [VK.BACKSPACE, 'Backspace']]); return; }
+    if (key === 'printscreen') { sendChord([[VK.PRINT, 'PrintScreen']]); return; }
+    const m = /^ctrl-alt-f(\d+)$/.exec(key || '');
+    if (m) {
+      const n = Math.max(1, Math.min(12, Number(m[1])));
+      sendChord([[VK.CTRL, 'ControlLeft'], [VK.ALT, 'AltLeft'], [VK.F1 + n - 1, `F${n}`]]);
+    }
+  }
+  function sendChord(keys) {
+    rfbAction((r) => {
+      keys.forEach(([ks, code]) => r.sendKey(ks, code, true));
+      keys.slice().reverse().forEach(([ks, code]) => r.sendKey(ks, code, false));
+    });
+  }
+  async function pasteClipboard() {
+    let text = '';
+    try { if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText(); } catch (_) {}
+    if (!text) { try { text = window.prompt('Text to paste into the guest:') || ''; } catch (_) { text = ''; } }
+    if (text) rfbAction((r) => r.clipboardPasteFrom(text));
+  }
+  function screenshot() {
+    const win = frameWin();
+    let canvas = null;
+    try { canvas = win.document.querySelector('#noVNC_container canvas') || win.document.querySelector('canvas'); } catch (_) {}
+    if (!canvas || !canvas.width || !canvas.height) return;
+    try {
+      const data = canvas.toDataURL('image/jpeg', 0.92);
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
+      const a = document.createElement('a');
+      a.href = data;
+      a.download = `bloodcp-${state.name}-${stamp}.jpg`;
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch (_) {}
+  }
+  async function toggleFullscreen() {
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await shell.requestFullscreen(); } catch (_) {}
+  }
+  function rescaleFrame() {
+    requestAnimationFrame(() => {
+      try {
+        const win = frameWin();
+        if (!win) return;
+        win.dispatchEvent(new Event('resize'));
+        if (win.vemuSetResize) win.vemuSetResize(state.fit ? 'scale' : 'off');
+      } catch (_) {}
+    });
+  }
+  function setToolbarHidden(hidden) {
+    state.hiddenToolbar = !!hidden;
+    shell.classList.toggle('toolbar-hidden', state.hiddenToolbar);
+    $('#reveal').hidden = !state.hiddenToolbar;
+    rescaleFrame();
+  }
+  function hotkey(ev) {
+    const key = String(ev.key || ''), code = String(ev.code || ''), ctrl = ev.ctrlKey || ev.metaKey, alt = ev.altKey;
+    if (key === 'F9' || (ctrl && ev.shiftKey && (code === 'KeyT' || key.toLowerCase() === 't'))) { setToolbarHidden(!state.hiddenToolbar); return true; }
+    if (ctrl && alt) {
+      if (code === 'Insert' || key === 'Insert') { rfbAction((r) => r.sendCtrlAltDel()); return true; }
+      if (code === 'KeyF' || key.toLowerCase() === 'f') { toggleFullscreen(); return true; }
+      if (code === 'PrintScreen' || key === 'PrintScreen') { screenshot(); return true; }
+      if (code === 'KeyV' || key.toLowerCase() === 'v') { pasteClipboard(); return true; }
+    }
+    if (key === 'Escape' && document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return true; }
+    return false;
+  }
+  document.addEventListener('keydown', (ev) => {
+    let handled = false;
+    try { handled = hotkey(ev); } catch (_) {}
+    if (handled) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+  function ensureFrameDoc(win) {
+    try {
+      const doc = win.document;
+      if (!doc || doc.readyState === 'loading') return;
+      if (state.frameDoc === doc) return;
+      injectStyle(win);
+      doc.addEventListener('keydown', (ev) => { let handled = false; try { handled = hotkey(ev); } catch (_) {} if (handled) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+      state.frameDoc = doc;
+    } catch (_) {}
+  }
+  frame.addEventListener('load', () => {
+    const win = frameWin();
+    if (!win) return;
+    ensureFrameDoc(win);
+    try { if (win.vemuSetShowDot) win.vemuSetShowDot(state.pointerDot); } catch (_) {}
+    try { if (win.vemuSetResize) win.vemuSetResize(state.fit ? 'scale' : 'off'); } catch (_) {}
+  });
+  function poll() {
+    const win = frameWin();
+    if (!win) return;
+    try {
+      ensureFrameDoc(win);
+      const ui = win.vemuUI, r = ui && ui.rfb;
+      if (!ui) return;
+      if (ui.connected) { setStatus('Connected', 'connected'); state.connected = true; }
+      else if (state.connected) { setStatus('Disconnected — reconnecting…', 'connecting'); state.connected = false; }
+      else if (r) setStatus('Connecting…', 'connecting');
+      if (r && state.clipRfb !== r) {
+        state.clipRfb = r;
+        try {
+          r.addEventListener('clipboard', (ev) => {
+            const text = ev && ev.detail && ev.detail.text;
+            if (typeof text === 'string' && text && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+          });
+        } catch (_) {}
+        if (state.lowLatency) { try { r.qualityLevel = 5; r.compressionLevel = 0; } catch (_) {} }
+        if (state.pointerDot) { try { r.showDotCursor = true; } catch (_) {} }
+      }
+      if (r && r._fbWidth && r._fbHeight) $('#frame').textContent = `${r._fbWidth} × ${r._fbHeight}`;
+    } catch (_) {}
+  }
+  async function start() {
+    $('#vname').textContent = name || 'VM';
+    document.title = `BloodCP · ${name || 'VM'} console`;
+    if (!name || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/.test(name)) { showMessage('Invalid virtual machine name', 'Open this window from the BloodCP Virtual Machines page.'); return; }
+    if (location.protocol !== 'https:') { showMessage('HTTPS required', 'The detached console needs the Caddy HTTPS proxy on port 9443 (wss://).'); return; }
+    try {
+      const res = await fetch(`/api/vms/console?name=${encodeURIComponent(name)}`, { credentials: 'same-origin', cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { showMessage('Console unavailable', data.message || (res.status === 403 ? 'Administrator access is required.' : 'The virtual machine is not running.')); return; }
+      const params = new URLSearchParams({
+        autoconnect: '1', resize: 'scale', view_clip: '0', reconnect: '1', bell: 'off',
+        quality: '6', compression: '2', host: location.hostname, port: location.port || '',
+        path: `vm-console/websockify?token=${data.token}`, encrypt: '1', show_dot: '0',
+      });
+      frame.src = `/vm-console/vnc.html?${params.toString()}`;
+      state.loadingTimer = setInterval(poll, 400);
+      setTimeout(() => { try { shell.focus(); } catch (_) {} }, 80);
+    } catch (err) {
+      showMessage('Console unavailable', err.message || 'Could not contact the BloodCP server.');
+    }
+  }
+  // Toolbar wiring
+  const fkeys = $('#fkeys');
+  fkeys.innerHTML = Array.from({ length: 12 }, (_, i) => `<button type="button" data-key="ctrl-alt-f${i + 1}">Ctrl+Alt+F${i + 1}</button>`).join('');
+  $('#sendkey-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleMenu('sendkey-btn', 'sendkey-menu'); });
+  $('#view-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleMenu('view-btn', 'view-menu'); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.vm-menu-wrap')) closeMenus(); });
+  $('#sendkey-menu').addEventListener('click', (e) => { const b = e.target.closest('[data-key]'); if (!b) return; closeMenus(); sendNamedKey(b.dataset.key); });
+  $('#view-menu').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (!b) return; setView(b.dataset.view); });
+  $('#grab').addEventListener('click', () => { state.grabbed = !state.grabbed; $('#grab').classList.toggle('active', state.grabbed); rfbAction((r) => { if (state.grabbed) r.focus(); else r.blur(); }); });
+  $('#reconnect').addEventListener('click', () => { const w = frameWin(); setStatus('Reconnecting…', 'connecting'); state.connected = false; try { if (w && w.vemuReconnect) w.vemuReconnect(); else if (w && w.vemuUI) w.vemuUI.reconnect(); else frame.src = frame.src; } catch (_) {} });
+  $('#screenshot').addEventListener('click', screenshot);
+  $('#fullscreen').addEventListener('click', toggleFullscreen);
+  $('#hide-toolbar').addEventListener('click', () => setToolbarHidden(true));
+  $('#reveal').addEventListener('click', () => setToolbarHidden(false));
+  $('#close').addEventListener('click', () => { try { window.close(); } catch (_) {} });
+  document.addEventListener('fullscreenchange', () => {
+    const on = document.fullscreenElement === shell;
+    const b = $('#fullscreen'); if (b) { b.classList.toggle('active', on); b.textContent = on ? 'Exit full' : 'Fullscreen'; }
+    rescaleFrame();
+  });
+  start();
+})();
+</script>
+</body>
+</html>

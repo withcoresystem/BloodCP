@@ -1,0 +1,29 @@
+/* BloodCP VM console: hide noVNC's stock browser controls from first paint.
+ * The BloodCP SPA supplies its own compact toolbar; only the RFB canvas is
+ * shown, filling the full viewport. */
+#noVNC_control_bar_anchor,
+#noVNC_control_bar,
+#noVNC_control_bar_hint,
+#noVNC_status,
+#noVNC_connect_dlg,
+#noVNC_transition,
+#noVNC_hint_anchor,
+.noVNC_connect_layer,
+#noVNC_fallback_error {
+  display: none !important;
+}
+html, body {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  background: #000 !important;
+}
+#noVNC_container {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  border-bottom-right-radius: 0 !important;
+  background-color: #000 !important;
+}

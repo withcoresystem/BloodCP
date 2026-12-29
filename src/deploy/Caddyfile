@@ -1,0 +1,89 @@
+# BloodCP reverse proxy — Caddy 2 on :9443.
+#
+# TLS terminates here with the BloodCP Lab CA certificate; Caddy proxies the
+# SPA/API to bloodcp-web on 127.0.0.1:9091, and gates the VM console WebSocket
+# gateway with forward_auth (BloodCP admin sessions).
+#
+# Caddy is not in the official AlmaLinux/RHEL/Rocky repos; on this VM it is
+# installed from COPR @caddy/caddy (caddy 2.11.9-1.el10):
+#   dnf copr enable -y @caddy/caddy && dnf install -y caddy
+# Deploy: copy this file to /etc/caddy/Caddyfile (root:root 0644), make
+# /etc/pki/tls/private/bloodcp.key readable by the caddy group (root:caddy
+# 0640), keep httpd_can_network_connect on, then: systemctl enable --now caddy
+# (and disable legacy nginx if it was previously enabled).
+{
+	admin off
+	auto_https off
+	servers :9443 {
+		protocols h1 h2
+	}
+}
+
+https://:9443 {
+	tls /etc/pki/tls/certs/bloodcp.crt /etc/pki/tls/private/bloodcp.key {
+		protocols tls1.2 tls1.3
+	}
+
+	# Files uploads are sent in 8 MiB chunks; the backend buffer allows 16 MiB.
+	request_body {
+		max_size 16MiB
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	header /api/* Cache-Control "no-store"
+
+	@vm_console_bare path /vm-console
+	redir @vm_console_bare /vm-console/ 308
+
+	# Virtual Machine console: vEMU-derived noVNC assets + websockify token
+	# gateway on 127.0.0.1:6081, gated by an administrator BloodCP session.
+	handle_path /vm-console/* {
+		forward_auth 127.0.0.1:9091 {
+			uri /api/vm-console-auth
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+		}
+		reverse_proxy 127.0.0.1:6081 {
+			flush_interval -1
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+			transport http {
+				read_timeout 3600s
+				write_timeout 3600s
+			}
+		}
+	}
+
+	# Long-running VM import / snapshot / backup actions may run for an hour.
+	handle /api/resource-action {
+		reverse_proxy 127.0.0.1:9091 {
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+			transport http {
+				read_timeout 3600s
+				write_timeout 3600s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:9091 {
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+			transport http {
+				read_timeout 120s
+				write_timeout 120s
+			}
+		}
+	}
+}

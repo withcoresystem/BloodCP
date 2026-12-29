@@ -1,0 +1,1739 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BloodCP · Node Console</title>
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="login" id="login" hidden>
+  <img class="login-art" src="/login-bg.svg" alt="" aria-hidden="true">
+  <form class="login-card" id="login-form" autocomplete="off">
+    <div class="login-brand">
+      <img class="brand-mark" src="/favicon.svg" alt="">
+      <div>
+        <div class="brand-name">BloodCP</div>
+        <div class="brand-host" id="login-host">…</div>
+      </div>
+    </div>
+    <p class="login-sub">Sign in with the user name and password of this server (PAM).</p>
+    <label class="login-field">
+      <span>User name</span>
+      <input id="login-user" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus>
+    </label>
+    <label class="login-field">
+      <span>Password</span>
+      <input id="login-pass" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <label class="login-field" id="login-totp-field" hidden>
+      <span>Authenticator code</span>
+      <input id="login-totp" name="totp_code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code">
+    </label>
+    <div class="login-error" id="login-error" role="alert"></div>
+    <button class="btn login-btn" id="login-btn" type="submit">Sign in</button>
+  </form>
+</div>
+
+<div class="app" id="app" hidden>
+  <aside class="sidebar">
+    <div class="brand">
+      <img class="brand-mark" src="/favicon.svg" alt="">
+      <div class="brand-text">
+        <div class="brand-name">BloodCP</div>
+        <div class="brand-host" id="brand-host">…</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav" aria-label="Sections"></nav>
+    <div class="sidebar-foot">
+      <button class="nav-item sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Collapse sidebar" data-tooltip="Collapse sidebar"></button>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-title">
+          <h1 id="page-title">Overview</h1>
+          <p class="sub" id="page-sub">Local node health</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="updated" id="updated">Updated --:--:--</span>
+        <div class="topbar-actions">
+          <button class="icon-btn" id="refresh" type="button" aria-label="Refresh data" data-tooltip="Refresh data"></button>
+          <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch theme"></button>
+          <span class="icon-btn account-icon" id="account-chip" tabindex="0" aria-label="Signed-in account"></span>
+          <button class="icon-btn danger" id="logout" type="button" aria-label="Sign out" data-tooltip="Sign out"></button>
+        </div>
+      </div>
+    </header>
+    <section class="view" id="view" aria-live="polite"></section>
+  </main>
+  <div class="float-tools" id="float-tools">
+    <div class="info-popover" id="info-popover" hidden role="dialog" aria-labelledby="info-title">
+      <div class="info-head">
+        <span class="info-title" id="info-title">Page information</span>
+        <button class="icon-btn small" id="info-close" type="button" aria-label="Close page information" data-tooltip="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="info-body" id="info-body"></div>
+    </div>
+    <div class="float-row">
+      <button class="icon-btn float-btn" id="back-top" type="button" aria-label="Back to top" data-tooltip="Back to top" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
+      <button class="icon-btn float-btn" id="info-toggle" type="button" aria-label="Page information" aria-expanded="false" data-tooltip="Page information">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="auth-modal" hidden>
+  <form class="auth-card" id="auth-form" autocomplete="off">
+    <div class="auth-head">
+      <span class="auth-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.4 3.1 8.2 7.5 9.5 4.4-1.3 7.5-5.1 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
+      <div>
+        <div class="auth-title" id="auth-title">Authentication required</div>
+        <div class="auth-sub" id="auth-sub">Administrator authentication is required.</div>
+      </div>
+    </div>
+    <label class="login-field"><span>Administrator user name</span><input id="elev-user" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+    <label class="login-field"><span>Password</span><input id="elev-pass" type="password" autocomplete="off" required></label>
+    <label class="login-field" id="elev-totp-field" hidden><span>Authenticator code</span><input id="elev-totp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code"></label>
+    <div class="login-error" id="elev-error" role="alert"></div>
+    <div class="auth-actions">
+      <button class="btn outline" type="button" id="elev-cancel">Cancel</button>
+      <button class="btn" type="submit" id="elev-submit">Authenticate</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="network-modal" hidden>
+  <form class="form-card" id="network-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="network-title">Edit connection</div>
+        <div class="form-sub" id="network-sub"></div>
+      </div>
+      <button class="icon-btn small" id="network-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="net-uuid">
+    <div class="form-grid">
+      <label class="login-field"><span>IPv4 method</span>
+        <select id="net-method">
+          <option value="auto">Automatic (DHCP)</option>
+          <option value="manual">Manual</option>
+          <option value="disabled">Disabled</option>
+          <option value="link-local">Link-local only</option>
+          <option value="shared">Shared to other computers</option>
+        </select>
+      </label>
+      <label class="login-field"><span>Connect automatically</span>
+        <select id="net-autoconnect"><option value="yes">Yes</option><option value="no">No</option></select>
+      </label>
+      <label class="login-field span2"><span>IPv4 addresses (CIDR, comma separated)</span>
+        <input id="net-addresses" type="text" spellcheck="false" placeholder="192.168.80.160/24">
+      </label>
+      <label class="login-field"><span>Gateway</span>
+        <input id="net-gateway" type="text" spellcheck="false" placeholder="192.168.80.254">
+      </label>
+      <label class="login-field"><span>DNS servers</span>
+        <input id="net-dns" type="text" spellcheck="false" placeholder="9.9.9.9, 1.1.1.1">
+      </label>
+      <label class="login-field"><span>IPv6 method</span>
+        <select id="net-method6">
+          <option value="auto">Automatic</option>
+          <option value="dhcp">DHCP only</option>
+          <option value="manual">Manual</option>
+          <option value="disabled">Disabled</option>
+          <option value="link-local">Link-local only</option>
+          <option value="ignore">Ignore</option>
+          <option value="shared">Shared to other computers</option>
+        </select>
+      </label>
+      <label class="login-field"><span>IPv6 addresses (CIDR, comma separated)</span>
+        <input id="net-addresses6" type="text" spellcheck="false" placeholder="2001:db8::10/64">
+      </label>
+      <label class="login-field"><span>IPv6 gateway</span>
+        <input id="net-gateway6" type="text" spellcheck="false" placeholder="2001:db8::1">
+      </label>
+      <label class="login-field"><span>IPv6 DNS servers</span>
+        <input id="net-dns6" type="text" spellcheck="false" placeholder="2606:4700:4700::1111">
+      </label>
+    </div>
+    <div class="form-hint">Changes update the saved NetworkManager profile. Activate the connection afterwards to apply them.</div>
+    <div class="login-error" id="net-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="network-cancel">Cancel</button>
+      <button class="btn" type="submit" id="network-save">Save changes</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="label-modal" hidden>
+  <form class="form-card narrow" id="label-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="label-title">Set filesystem label</div>
+        <div class="form-sub" id="label-sub"></div>
+      </div>
+      <button class="icon-btn small" id="label-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="label-path">
+    <label class="login-field"><span>Label</span><input id="label-value" type="text" maxlength="64" spellcheck="false" required></label>
+    <div class="login-error" id="label-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="label-cancel">Cancel</button>
+      <button class="btn" type="submit" id="label-save">Set label</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="add-network-modal" hidden>
+  <form class="form-card tall" id="add-network-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Add connection</div>
+        <div class="form-sub">Create a saved NetworkManager profile. Activate it from the profiles table afterwards.</div>
+      </div>
+      <button class="icon-btn small" id="add-network-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field"><span>Connection type</span>
+        <select id="add-conn-type">
+          <option value="802-3-ethernet">Ethernet</option>
+          <option value="bridge">Bridge</option>
+          <option value="bond">Bond</option>
+          <option value="vlan">VLAN</option>
+        </select>
+      </label>
+      <label class="login-field"><span>Connection name</span><input id="add-conn-name" type="text" required placeholder="office-lan"></label>
+      <label class="login-field" id="add-ifname-select-field"><span>Interface</span><select id="add-ifname-select"></select></label>
+      <label class="login-field" id="add-ifname-field" hidden><span id="add-ifname-label">Interface name</span><input id="add-ifname" type="text" spellcheck="false" placeholder="br0"></label>
+      <label class="login-field" id="add-parent-field" hidden><span>Parent interface (VLAN)</span><select id="add-parent"></select></label>
+      <label class="login-field" id="add-vlan-field" hidden><span>VLAN ID</span><input id="add-vlan-id" type="number" min="1" max="4094" placeholder="10"></label>
+      <label class="login-field" id="add-bond-mode-field" hidden><span>Bond mode</span>
+        <select id="add-bond-mode">
+          <option value="active-backup">active-backup</option>
+          <option value="802.3ad">802.3ad (LACP)</option>
+          <option value="balance-rr">balance-rr</option>
+          <option value="balance-xor">balance-xor</option>
+          <option value="broadcast">broadcast</option>
+          <option value="balance-tlb">balance-tlb</option>
+          <option value="balance-alb">balance-alb</option>
+        </select>
+      </label>
+      <label class="login-field" id="add-bridge-stp-field" hidden><span>Spanning tree (STP)</span>
+        <select id="add-bridge-stp"><option value="yes">Enabled</option><option value="no">Disabled</option></select>
+      </label>
+      <div class="login-field vm-span-2" id="add-ports-field" hidden>
+        <span>Ports</span>
+        <div id="add-ports-list" class="net-port-options"></div>
+        <div class="muted small">Select existing interfaces to include as bridge/bond members. Move the management interface only if the new master has the correct IP settings.</div>
+      </div>
+      <label class="login-field"><span>IPv4 method</span>
+        <select id="add-ipv4-method"><option value="auto">Automatic (DHCP)</option><option value="manual">Manual</option><option value="disabled">Disabled</option><option value="link-local">Link-local only</option><option value="shared">Shared</option></select>
+      </label>
+      <label class="login-field"><span>IPv4 addresses (CIDR)</span><input id="add-ipv4-addresses" type="text" spellcheck="false" placeholder="192.0.2.10/24"></label>
+      <label class="login-field"><span>IPv4 gateway</span><input id="add-ipv4-gateway" type="text" spellcheck="false"></label>
+      <label class="login-field"><span>IPv4 DNS</span><input id="add-ipv4-dns" type="text" spellcheck="false"></label>
+      <label class="login-field"><span>IPv6 method</span>
+        <select id="add-ipv6-method"><option value="auto">Automatic</option><option value="dhcp">DHCP only</option><option value="manual">Manual</option><option value="disabled">Disabled</option><option value="link-local">Link-local only</option><option value="ignore">Ignore</option><option value="shared">Shared</option></select>
+      </label>
+      <label class="login-field"><span>IPv6 addresses (CIDR)</span><input id="add-ipv6-addresses" type="text" spellcheck="false"></label>
+      <label class="login-field"><span>IPv6 gateway</span><input id="add-ipv6-gateway" type="text" spellcheck="false"></label>
+      <label class="login-field"><span>IPv6 DNS</span><input id="add-ipv6-dns" type="text" spellcheck="false"></label>
+      <label class="login-field"><span>Connect automatically</span><select id="add-autoconnect"><option value="yes">Yes</option><option value="no">No</option></select></label>
+    </div>
+    <div class="login-error" id="add-network-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="add-network-cancel">Cancel</button>
+      <button class="btn" type="submit" id="add-network-create">Create connection</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="port-modal" hidden>
+  <form class="form-card" id="port-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="port-title">Add port</div>
+        <div class="form-sub" id="port-sub"></div>
+      </div>
+      <button class="icon-btn small" id="port-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="port-master">
+    <label class="login-field"><span>Port profile</span>
+      <select id="port-existing"></select>
+    </label>
+    <div id="port-new-fields" class="form-grid">
+      <label class="login-field"><span>New profile name</span><input id="port-name" type="text" spellcheck="false" placeholder="br0-port1"></label>
+      <label class="login-field"><span>Interface</span><select id="port-ifname"></select></label>
+    </div>
+    <div class="form-hint">Attach an existing Ethernet/VLAN profile or create a new Ethernet port profile. Activate the master and port profiles afterwards.</div>
+    <div class="login-error" id="port-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="port-cancel">Cancel</button>
+      <button class="btn" type="submit" id="port-save">Add port</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="mount-modal" hidden>
+  <form class="form-card narrow" id="mount-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Mount filesystem</div>
+        <div class="form-sub" id="mount-sub"></div>
+      </div>
+      <button class="icon-btn small" id="mount-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="mount-path">
+    <label class="login-field"><span>Mount options (optional)</span><input id="mount-options" type="text" spellcheck="false" placeholder="defaults (e.g. ro,noatime)"></label>
+    <div class="form-hint">Leave empty for filesystem defaults. UDisks2 creates the mount point under /run/media unless already configured in fstab.</div>
+    <div class="login-error" id="mount-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="mount-cancel">Cancel</button>
+      <button class="btn" type="submit" id="mount-save">Mount</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="format-modal" hidden>
+  <form class="form-card narrow" id="format-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Format block device</div>
+        <div class="form-sub" id="format-sub"></div>
+      </div>
+      <button class="icon-btn small" id="format-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="format-path">
+    <label class="login-field"><span>Filesystem</span>
+      <select id="format-type"><option value="ext4">ext4</option><option value="xfs">xfs</option><option value="vfat">vfat</option><option value="ntfs">ntfs</option><option value="exfat">exfat</option><option value="f2fs">f2fs</option><option value="btrfs">btrfs</option><option value="swap">swap</option></select>
+    </label>
+    <div class="form-hint" style="color:var(--danger)">All existing data on this device will be erased. This cannot be undone.</div>
+    <div class="login-error" id="format-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="format-cancel">Cancel</button>
+      <button class="btn danger" type="submit" id="format-save">Format</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="resize-modal" hidden>
+  <form class="form-card narrow" id="resize-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Resize filesystem</div>
+        <div class="form-sub" id="resize-sub"></div>
+      </div>
+      <button class="icon-btn small" id="resize-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="resize-path">
+    <label class="login-field"><span>New size (MiB)</span><input id="resize-size" type="number" min="1" step="1" required></label>
+    <div class="form-hint">XFS can only grow; ext4 can shrink when unmounted. The new size cannot exceed the block device size.</div>
+    <div class="login-error" id="resize-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="resize-cancel">Cancel</button>
+      <button class="btn" type="submit" id="resize-save">Resize</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="lvm-resize-modal" hidden>
+  <form class="form-card narrow" id="lvm-resize-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="lvm-resize-title">Resize logical volume</div>
+        <div class="form-sub" id="lvm-resize-sub"></div>
+      </div>
+      <button class="icon-btn small" id="lvm-resize-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="lvm-resize-path">
+    <input type="hidden" id="lvm-resize-mode">
+    <label class="login-field"><span>New size (MiB)</span><input id="lvm-resize-size" type="number" min="1" step="1" required></label>
+    <div class="form-hint" id="lvm-resize-hint"></div>
+    <div class="login-error" id="lvm-resize-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="lvm-resize-cancel">Cancel</button>
+      <button class="btn" type="submit" id="lvm-resize-save">Resize</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="lvm-create-modal" hidden>
+  <form class="form-card narrow" id="lvm-create-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create logical volume</div>
+        <div class="form-sub" id="lvm-create-sub"></div>
+      </div>
+      <button class="icon-btn small" id="lvm-create-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="lvm-create-path">
+    <label class="login-field"><span>Logical volume name</span><input id="lvm-create-name" type="text" maxlength="127" spellcheck="false" placeholder="data" required></label>
+    <label class="login-field"><span>Size (MiB)</span><input id="lvm-create-size" type="number" min="1" step="1" required></label>
+    <div class="form-hint" id="lvm-create-hint"></div>
+    <div class="login-error" id="lvm-create-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="lvm-create-cancel">Cancel</button>
+      <button class="btn" type="submit" id="lvm-create-save">Create</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="lvm-vg-modal" hidden>
+  <form class="form-card" id="lvm-vg-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create LVM2 volume group</div>
+        <div class="form-sub">Initialize empty disks or partitions as LVM physical volumes</div>
+      </div>
+      <button class="icon-btn small" id="lvm-vg-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <label class="login-field"><span>Volume group name</span><input id="lvm-vg-name" type="text" maxlength="127" spellcheck="false" placeholder="data" required></label>
+    <div class="login-field">
+      <span>Devices to initialize</span>
+      <div id="lvm-vg-devices" class="storage-device-pick"></div>
+    </div>
+    <div class="muted small" id="lvm-vg-selected">0 devices selected</div>
+    <div class="form-hint">All data on selected devices will be erased. BloodCP creates the volume group, then opens the Create logical volume dialog automatically.</div>
+    <div class="login-error" id="lvm-vg-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="lvm-vg-cancel">Cancel</button>
+      <button class="btn" type="submit" id="lvm-vg-save">Create volume group</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="mdraid-create-modal" hidden>
+  <form class="form-card" id="mdraid-create-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create MDRAID device</div>
+        <div class="form-sub">Combine empty disks or partitions into a software RAID array</div>
+      </div>
+      <button class="icon-btn small" id="mdraid-create-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field"><span>Array name</span><input id="mdraid-create-name" type="text" maxlength="64" spellcheck="false" placeholder="md0" value="md0" required></label>
+      <label class="login-field"><span>RAID level</span>
+        <select id="mdraid-create-level">
+          <option value="raid1">RAID 1 (mirror)</option>
+          <option value="raid0">RAID 0 (stripe)</option>
+          <option value="raid5">RAID 5 (distributed parity)</option>
+          <option value="raid6">RAID 6 (double parity)</option>
+          <option value="raid10">RAID 10 (mirror + stripe)</option>
+        </select>
+      </label>
+      <label class="login-field"><span>Chunk size</span>
+        <select id="mdraid-create-chunk">
+          <option value="64">64 KiB</option>
+          <option value="128">128 KiB</option>
+          <option value="256">256 KiB</option>
+          <option value="512" selected>512 KiB</option>
+          <option value="1024">1 MiB</option>
+        </select>
+      </label>
+      <div class="login-field span2" style="grid-column:1/-1">
+        <span>Devices to include</span>
+        <div id="mdraid-create-devices" class="storage-device-pick"></div>
+      </div>
+    </div>
+    <div class="muted small" id="mdraid-create-summary">0 devices selected · RAID 1 needs at least 2 devices</div>
+    <div class="form-hint">All data on selected devices will be erased. After creation, format the new MD device from its storage card.</div>
+    <div class="login-error" id="mdraid-create-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="mdraid-create-cancel">Cancel</button>
+      <button class="btn" type="submit" id="mdraid-create-save">Create MDRAID device</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="table-modal" hidden>
+  <form class="form-card narrow" id="table-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create partition table</div>
+        <div class="form-sub" id="table-sub"></div>
+      </div>
+      <button class="icon-btn small" id="table-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="table-path">
+    <label class="login-field"><span>Partition table type</span>
+      <select id="table-type"><option value="gpt">GPT</option><option value="dos">MBR / DOS</option></select>
+    </label>
+    <div class="form-hint" style="color:var(--danger)">All existing partitions, filesystems and signatures on this device will be erased. This cannot be undone.</div>
+    <div class="login-error" id="table-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="table-cancel">Cancel</button>
+      <button class="btn danger" type="submit" id="table-save">Create table</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="partition-modal" hidden>
+  <form class="form-card narrow" id="partition-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create partition</div>
+        <div class="form-sub" id="partition-sub"></div>
+      </div>
+      <button class="icon-btn small" id="partition-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="partition-path">
+    <label class="login-field"><span>Size (MiB)</span><input id="partition-size" type="number" min="1" step="1" required></label>
+    <label class="login-field"><span>Partition name (optional)</span><input id="partition-name" type="text" maxlength="36" spellcheck="false" placeholder="data"></label>
+    <div class="form-hint">Allocated from the first free 1 MiB-aligned region. The new partition is unformatted; format it afterwards to use a filesystem.</div>
+    <div class="login-error" id="partition-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="partition-cancel">Cancel</button>
+      <button class="btn" type="submit" id="partition-save">Create partition</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="resize-partition-modal" hidden>
+  <form class="form-card narrow" id="resize-partition-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Resize partition</div>
+        <div class="form-sub" id="resize-partition-sub"></div>
+      </div>
+      <button class="icon-btn small" id="resize-partition-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="resize-partition-path">
+    <label class="login-field"><span>New partition size (MiB)</span><input id="resize-partition-size" type="number" min="1" step="1" required></label>
+    <div class="form-hint">The partition must be unmounted. If it contains a filesystem, resize the filesystem separately afterwards; shrink the filesystem before shrinking the partition.</div>
+    <div class="login-error" id="resize-partition-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="resize-partition-cancel">Cancel</button>
+      <button class="btn" type="submit" id="resize-partition-save">Resize partition</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="fstab-modal" hidden>
+  <form class="form-card" id="fstab-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="fstab-title">Add to /etc/fstab</div>
+        <div class="form-sub" id="fstab-sub"></div>
+      </div>
+      <button class="icon-btn small" id="fstab-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="fstab-path">
+    <input type="hidden" id="fstab-old-dir">
+    <div class="form-grid">
+      <label class="login-field"><span>Mount point</span><input id="fstab-dir" type="text" spellcheck="false" placeholder="/mnt/data"></label>
+      <label class="login-field"><span>Filesystem type</span><input id="fstab-type" type="text" spellcheck="false" placeholder="ext4"></label>
+      <label class="login-field span2"><span>Mount options</span><input id="fstab-opts" type="text" spellcheck="false" placeholder="defaults"></label>
+      <label class="login-field"><span>Dump frequency (0-9)</span><input id="fstab-freq" type="number" min="0" max="9" step="1" value="0"></label>
+      <label class="login-field"><span>Fsck pass (0-9)</span><input id="fstab-passno" type="number" min="0" max="9" step="1" value="0"></label>
+    </div>
+    <div class="form-hint">Writes /etc/fstab through UDisks2. Ensure the mount point exists; remove the entry before formatting or deleting the device.</div>
+    <div class="login-error" id="fstab-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="fstab-cancel">Cancel</button>
+      <button class="btn" type="submit" id="fstab-save">Save fstab entry</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="file-edit-modal" hidden>
+  <form class="form-card wide" id="file-edit-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="file-edit-title">Edit file</div>
+        <div class="form-sub" id="file-edit-sub"></div>
+      </div>
+      <button class="icon-btn small" id="file-edit-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="file-edit-path">
+    <label class="login-field" id="file-edit-name-field" hidden><span>File name</span><input id="file-edit-name" type="text" maxlength="255" spellcheck="false" placeholder="notes.txt"></label>
+    <label class="login-field"><span>Content</span><textarea id="file-edit-content" class="code-editor" spellcheck="false"></textarea></label>
+    <div class="form-hint" id="file-edit-hint"></div>
+    <div class="login-error" id="file-edit-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="file-edit-download">Download</button>
+      <button class="btn outline" type="button" id="file-edit-cancel">Cancel</button>
+      <button class="btn" type="submit" id="file-edit-save">Save file</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="file-rename-modal" hidden>
+  <form class="form-card narrow" id="file-rename-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Rename entry</div>
+        <div class="form-sub" id="file-rename-sub"></div>
+      </div>
+      <button class="icon-btn small" id="file-rename-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="file-rename-path">
+    <label class="login-field"><span>New name</span><input id="file-rename-name" type="text" maxlength="255" spellcheck="false" required></label>
+    <div class="login-error" id="file-rename-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="file-rename-cancel">Cancel</button>
+      <button class="btn" type="submit" id="file-rename-save">Rename</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="file-mkdir-modal" hidden>
+  <form class="form-card narrow" id="file-mkdir-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">New folder</div>
+        <div class="form-sub" id="file-mkdir-sub"></div>
+      </div>
+      <button class="icon-btn small" id="file-mkdir-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <label class="login-field"><span>Folder name</span><input id="file-mkdir-name" type="text" maxlength="255" spellcheck="false" required></label>
+    <div class="login-error" id="file-mkdir-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="file-mkdir-cancel">Cancel</button>
+      <button class="btn" type="submit" id="file-mkdir-save">Create folder</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="user-create-modal" hidden>
+  <form class="form-card narrow" id="user-create-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create system user</div>
+        <div class="form-sub">useradd · local Linux account · optional Samba password</div>
+      </div>
+      <button class="icon-btn small" id="user-create-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field"><span>User name</span><input id="user-create-name" type="text" maxlength="32" spellcheck="false" placeholder="alice" required></label>
+      <label class="login-field"><span>Full name (optional)</span><input id="user-create-real" type="text" maxlength="128" placeholder="Alice Example"></label>
+      <label class="login-field"><span>Password</span><input id="user-create-pass" type="password" autocomplete="new-password" minlength="4" maxlength="256" required></label>
+      <label class="login-field"><span>Confirm password</span><input id="user-create-pass2" type="password" autocomplete="new-password" minlength="4" maxlength="256" required></label>
+      <div class="login-field span2">
+        <span>Supplementary groups</span>
+        <div class="share-pick-scroll"><div id="user-create-groups" class="net-port-options"></div></div>
+      </div>
+    </div>
+    <label class="vm-check" id="user-create-samba-field"><input type="checkbox" id="user-create-samba" checked><span>Also set a Samba password (makes the account immediately usable for SMB/CIFS shares)</span></label>
+    <div class="form-hint">Creates a local account with home directory and <code>/bin/bash</code>. Password is checked against the active PAM/pwquality policy. Primary group is created automatically.</div>
+    <div class="login-error" id="user-create-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="user-create-cancel">Cancel</button>
+      <button class="btn" type="submit" id="user-create-save">Create user</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="user-password-modal" hidden>
+  <form class="form-card narrow" id="user-password-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="user-password-title">Set password</div>
+        <div class="form-sub" id="user-password-sub"></div>
+      </div>
+      <button class="icon-btn small" id="user-password-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="user-password-target">
+    <div class="form-grid">
+      <label class="login-field"><span>New password</span><input id="user-password-new" type="password" autocomplete="new-password" minlength="4" maxlength="256" required></label>
+      <label class="login-field"><span>Confirm password</span><input id="user-password-confirm" type="password" autocomplete="new-password" minlength="4" maxlength="256" required></label>
+    </div>
+    <label class="vm-check" id="user-password-samba-field"><input type="checkbox" id="user-password-samba"><span>Also update Samba password</span></label>
+    <div class="form-hint">Password is checked against the active PAM/pwquality policy. The account password is changed with <code>chpasswd</code>; Samba password uses <code>smbpasswd</code>.</div>
+    <div class="login-error" id="user-password-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="user-password-cancel">Cancel</button>
+      <button class="btn" type="submit" id="user-password-save">Set password</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="user-groups-modal" hidden>
+  <form class="form-card narrow" id="user-groups-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="user-groups-title">Edit groups</div>
+        <div class="form-sub" id="user-groups-sub"></div>
+      </div>
+      <button class="icon-btn small" id="user-groups-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="user-groups-target">
+    <div class="login-field">
+      <span>Supplementary groups</span>
+      <input id="user-groups-filter" class="share-pick-filter" type="text" placeholder="Filter groups" autocomplete="off" spellcheck="false" aria-label="Filter groups">
+      <div class="share-pick-scroll"><div id="user-groups-list" class="net-port-options"></div></div>
+    </div>
+    <div class="form-hint">The primary group stays unchanged. Use <code>New group</code> on the Users page to add a group before assigning it.</div>
+    <div class="login-error" id="user-groups-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="user-groups-cancel">Cancel</button>
+      <button class="btn" type="submit" id="user-groups-save">Save groups</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="group-create-modal" hidden>
+  <form class="form-card narrow" id="group-create-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create system group</div>
+        <div class="form-sub">groupadd · usable for SMB share permissions</div>
+      </div>
+      <button class="icon-btn small" id="group-create-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <label class="login-field"><span>Group name</span><input id="group-create-name" type="text" maxlength="32" spellcheck="false" placeholder="project-team" required></label>
+    <div class="form-hint">Group names start with a lowercase letter or underscore and use lowercase letters, digits, underscores or dashes.</div>
+    <div class="login-error" id="group-create-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="group-create-cancel">Cancel</button>
+      <button class="btn" type="submit" id="group-create-save">Create group</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="smb-share-modal" hidden>
+  <form class="form-card narrow" id="smb-share-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="smb-share-title">Add SMB share</div>
+        <div class="form-sub" id="smb-share-sub">Samba authenticated file share</div>
+      </div>
+      <button class="icon-btn small" id="smb-share-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="smb-share-original">
+    <div class="form-grid">
+      <label class="login-field"><span>Share name</span><input id="smb-share-name" type="text" maxlength="64" spellcheck="false" placeholder="public" required></label>
+      <label class="login-field"><span>Access</span>
+        <select id="smb-share-mode">
+          <option value="rw">Read-write</option>
+          <option value="ro">Read-only</option>
+        </select>
+      </label>
+      <label class="login-field span2"><span>Directory path</span><input id="smb-share-path" type="text" maxlength="4096" spellcheck="false" placeholder="/srv/share" required></label>
+      <div class="login-field span2">
+        <span>Allowed Samba users</span>
+        <div class="share-pick-scroll"><div id="smb-share-users" class="net-port-options"></div></div>
+      </div>
+      <div class="login-field span2">
+        <span>Allowed Linux groups</span>
+        <input id="smb-share-group-filter" class="share-pick-filter" type="text" placeholder="Filter groups" autocomplete="off" spellcheck="false" aria-label="Filter groups">
+        <div class="share-pick-scroll"><div id="smb-share-groups" class="net-port-options"></div></div>
+      </div>
+      <label class="login-field span2"><span>Description (optional)</span><input id="smb-share-comment" type="text" maxlength="128" spellcheck="false" placeholder="Team files"></label>
+    </div>
+    <div class="form-hint">Empty selection allows all Samba users; selected groups use <code>@group</code>. BloodCP validates config, enables SELinux/firewalld and reloads Samba.</div>
+    <div class="login-error" id="smb-share-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="smb-share-cancel">Cancel</button>
+      <button class="btn" type="submit" id="smb-share-save">Save share</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="smb-user-modal" hidden>
+  <form class="form-card narrow" id="smb-user-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Add SMB user</div>
+        <div class="form-sub">Create or update a Samba password for a Linux account</div>
+      </div>
+      <button class="icon-btn small" id="smb-user-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field span2"><span>Linux user</span><select id="smb-user-name" required></select></label>
+      <label class="login-field"><span>Password</span><input id="smb-user-pass" type="password" autocomplete="new-password" minlength="4" maxlength="256" required></label>
+      <label class="login-field"><span>Confirm password</span><input id="smb-user-pass2" type="password" autocomplete="new-password" minlength="4" maxlength="256" required></label>
+    </div>
+    <div class="form-hint">The account must already exist in Linux. Selecting an existing Samba user updates its password.</div>
+    <div class="login-error" id="smb-user-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="smb-user-cancel">Cancel</button>
+      <button class="btn" type="submit" id="smb-user-save">Set password</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="nfs-share-modal" hidden>
+  <form class="form-card narrow" id="nfs-share-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="nfs-share-title">Add NFS export</div>
+        <div class="form-sub" id="nfs-share-sub">NFSv3/NFSv4 directory export</div>
+      </div>
+      <button class="icon-btn small" id="nfs-share-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="nfs-share-original">
+    <div class="form-grid">
+      <label class="login-field span2"><span>Directory path</span><input id="nfs-share-path" type="text" maxlength="4096" spellcheck="false" placeholder="/srv/nfs" required></label>
+      <label class="login-field"><span>Allowed clients</span><input id="nfs-share-clients" type="text" maxlength="128" spellcheck="false" placeholder="192.168.80.0/24 or *" required></label>
+      <label class="login-field"><span>Access</span>
+        <select id="nfs-share-mode">
+          <option value="rw">Read-write</option>
+          <option value="ro">Read-only</option>
+        </select>
+      </label>
+    </div>
+    <div class="form-hint">Writes <code>/etc/exports</code> (sync, no_subtree_check), enables NFS SELinux/firewalld and runs <code>exportfs -ra</code>.</div>
+    <div class="login-error" id="nfs-share-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="nfs-share-cancel">Cancel</button>
+      <button class="btn" type="submit" id="nfs-share-save">Save export</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="iscsi-target-modal" hidden>
+  <form class="form-card narrow" id="iscsi-target-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create iSCSI target</div>
+        <div class="form-sub">targetcli · fileio or block backstore · LUN 0</div>
+      </div>
+      <button class="icon-btn small" id="iscsi-target-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field span2"><span>Target IQN</span><input id="iscsi-share-iqn" type="text" maxlength="223" spellcheck="false" placeholder="iqn.2026-12.local.bloodcp:disk1" required></label>
+      <label class="login-field"><span>Backstore type</span>
+        <select id="iscsi-share-type">
+          <option value="file">File image (fileio)</option>
+          <option value="block">Block device (block)</option>
+        </select>
+      </label>
+      <label class="login-field"><span>Backstore name</span><input id="iscsi-share-backstore" type="text" maxlength="64" spellcheck="false" placeholder="disk1" required></label>
+      <label class="login-field" id="iscsi-size-field"><span>Size (MiB)</span><input id="iscsi-share-size" type="number" min="1" max="102400" step="1" value="1024"></label>
+      <label class="login-field" id="iscsi-device-field" hidden><span>Block device</span><input id="iscsi-share-device" type="text" maxlength="256" spellcheck="false" placeholder="/dev/sdb"></label>
+      <label class="login-field span2"><span>Initiator IQN (optional)</span><input id="iscsi-share-initiator" type="text" maxlength="223" spellcheck="false" placeholder="iqn.2026-12.local.client:initiator"></label>
+      <label class="login-field span2"><span>Description (optional)</span><input id="iscsi-share-comment" type="text" maxlength="128" spellcheck="false" placeholder="Database LUN"></label>
+    </div>
+    <div class="form-hint">Portal <code>0.0.0.0:3260</code>, LUN 0. Empty initiator allows open access; BloodCP opens firewalld <code>iscsi-target</code> and saves targetcli config (no CHAP).</div>
+    <div class="login-error" id="iscsi-share-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="iscsi-target-cancel">Cancel</button>
+      <button class="btn" type="submit" id="iscsi-target-save">Create target</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="backup-add-repo-modal" hidden>
+  <form class="form-card tall backup-repo-modal-card" id="backup-add-repo-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Add backup repository</div>
+        <div class="form-sub">Local, SFTP or S3/S3-compatible repository · passphrase stored root-only</div>
+      </div>
+      <button class="icon-btn small" id="backup-add-repo-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field"><span>Repository name</span><input id="backup-add-name" type="text" maxlength="64" spellcheck="false" placeholder="Daily backups" required></label>
+      <label class="login-field"><span>Repository type</span>
+        <select id="backup-add-type">
+          <option value="local">Local directory</option>
+          <option value="sftp">SFTP (SSH)</option>
+          <option value="s3">S3 / S3-compatible</option>
+        </select>
+      </label>
+    </div>
+    <div id="backup-add-local-fields" class="backup-form-section">
+      <label class="login-field"><span>Repository path</span><input id="backup-add-path" type="text" maxlength="512" spellcheck="false" placeholder="/var/lib/bloodcp/backup-repo"></label>
+    </div>
+    <div id="backup-add-sftp-fields" class="backup-form-section" hidden>
+      <div class="form-grid">
+        <label class="login-field"><span>SSH user</span><input id="backup-add-sftp-user" type="text" maxlength="64" spellcheck="false" autocomplete="off" placeholder="backup"></label>
+        <label class="login-field"><span>Host</span><input id="backup-add-sftp-host" type="text" maxlength="253" spellcheck="false" autocomplete="off" placeholder="backup.example.com"></label>
+        <label class="login-field"><span>Port</span><input id="backup-add-sftp-port" type="number" min="1" max="65535" step="1" value="22"></label>
+        <label class="login-field"><span>Remote path</span><input id="backup-add-sftp-path" type="text" maxlength="512" spellcheck="false" placeholder="/srv/restic/backups"></label>
+        <label class="login-field span2"><span>SSH private key path on host (optional)</span><input id="backup-add-ssh-key" type="text" maxlength="512" spellcheck="false" placeholder="/root/.ssh/id_ed25519"></label>
+      </div>
+      <div class="form-hint">Uses <code>ssh BatchMode=yes</code> and <code>StrictHostKeyChecking=accept-new</code> with an optional root-readable key path (else root SSH config/agent).</div>
+    </div>
+    <div id="backup-add-s3-fields" class="backup-form-section" hidden>
+      <div class="form-grid">
+        <label class="login-field span2"><span>S3 endpoint (blank for Amazon S3)</span><input id="backup-add-s3-endpoint" type="text" maxlength="512" spellcheck="false" placeholder="https://minio.example.com:9000"></label>
+        <label class="login-field"><span>Bucket</span><input id="backup-add-s3-bucket" type="text" maxlength="63" spellcheck="false" autocomplete="off" placeholder="bloodcp-backups"></label>
+        <label class="login-field"><span>Prefix (optional)</span><input id="backup-add-s3-prefix" type="text" maxlength="256" spellcheck="false" placeholder="servers/dev-alma"></label>
+        <label class="login-field"><span>Region</span><input id="backup-add-s3-region" type="text" maxlength="32" spellcheck="false" value="us-east-1"></label>
+        <label class="login-field"><span>Bucket lookup</span>
+          <select id="backup-add-s3-lookup">
+            <option value="auto">Auto</option>
+            <option value="path">Path-style (S3-compatible)</option>
+            <option value="dns">DNS</option>
+          </select>
+        </label>
+        <label class="login-field"><span>Access key ID</span><input id="backup-add-access-key" type="text" maxlength="256" spellcheck="false" autocomplete="off"></label>
+        <label class="login-field"><span>Secret access key</span><input id="backup-add-secret-key" type="password" maxlength="512" autocomplete="new-password"></label>
+        <label class="login-field span2"><span>Session token (optional)</span><input id="backup-add-session-token" type="password" maxlength="512" autocomplete="off"></label>
+        <label class="backup-check span2"><input id="backup-add-insecure-tls" type="checkbox"><span>Skip TLS certificate verification (insecure)</span></label>
+      </div>
+      <div class="form-hint">Credentials stored root-only under <code>/var/lib/bloodcp/backup/credentials</code>. Bucket must already exist; use path-style for MinIO/Ceph/R2.</div>
+    </div>
+    <div class="form-hint" id="backup-add-hint">Passphrase is stored root-only in <code>/var/lib/bloodcp/backup/keys</code>; removing the registration keeps repository files.</div>
+    <div class="login-error" id="backup-add-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="backup-add-repo-cancel">Cancel</button>
+      <button class="btn" type="submit" id="backup-add-repo-save">Initialize repository</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="backup-run-modal" hidden>
+  <form class="form-card" id="backup-run-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="backup-run-title">Back up</div>
+        <div class="form-sub" id="backup-run-sub"></div>
+      </div>
+      <button class="icon-btn small" id="backup-run-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="backup-run-repo">
+    <label class="login-field"><span>Source paths (one per line, up to 16)</span><textarea id="backup-run-paths" class="backup-textarea" rows="4" spellcheck="false" placeholder="/home/tructt/Documents&#10;/etc/nginx" required></textarea></label>
+    <label class="login-field"><span>Snapshot tag (optional)</span><input id="backup-run-tag" type="text" maxlength="64" spellcheck="false" placeholder="manual or pre-upgrade"></label>
+    <div class="form-hint">Runs <code>restic backup</code> on the listed absolute paths. Files are deduplicated and encrypted by Restic; the repository itself is excluded automatically. Backups can take a while depending on size.</div>
+    <div class="login-error" id="backup-run-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="backup-run-cancel">Cancel</button>
+      <button class="btn" type="submit" id="backup-run-save">Start backup</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="backup-rule-modal" hidden>
+  <form class="form-card tall backup-rule-card" id="backup-rule-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="backup-rule-title">Add backup rule</div>
+        <div class="form-sub" id="backup-rule-sub"></div>
+      </div>
+      <button class="icon-btn small" id="backup-rule-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="backup-rule-repo">
+    <input type="hidden" id="backup-rule-id">
+    <div class="form-grid">
+      <label class="login-field"><span>Rule name</span><input id="backup-rule-name" type="text" maxlength="64" spellcheck="false" placeholder="Nightly documents" required></label>
+      <label class="login-field"><span>Snapshot tag (optional)</span><input id="backup-rule-tag" type="text" maxlength="64" spellcheck="false" placeholder="nightly"></label>
+      <label class="login-field span2"><span>Source paths (one per line, up to 16)</span><textarea id="backup-rule-paths" class="backup-textarea" rows="3" spellcheck="false" placeholder="/home/tructt/Documents&#10;/etc/nginx" required></textarea></label>
+      <label class="login-field span2"><span>Exclude patterns (optional, one per line, glob syntax)</span><textarea id="backup-rule-excludes" class="backup-textarea" rows="2" spellcheck="false" placeholder="*.tmp&#10;**/.cache"></textarea></label>
+    </div>
+    <div class="backup-rule-section">
+      <div class="card-title">Schedule</div>
+      <div class="form-grid">
+        <label class="login-field"><span>Mode</span>
+          <select id="backup-rule-schedule-kind">
+            <option value="manual">Manual only</option>
+            <option value="interval">Interval</option>
+            <option value="daily">Daily at time</option>
+          </select>
+        </label>
+        <label class="login-field" id="backup-rule-interval-wrap"><span>Every</span><input id="backup-rule-schedule-every" type="number" min="1" max="10080" step="1" value="1"></label>
+        <label class="login-field" id="backup-rule-unit-wrap"><span>Unit</span>
+          <select id="backup-rule-schedule-unit">
+            <option value="minutes">Minutes</option>
+            <option value="hours" selected>Hours</option>
+            <option value="days">Days</option>
+          </select>
+        </label>
+        <label class="login-field" id="backup-rule-time-wrap" hidden><span>Time (HH:MM, server local)</span><input id="backup-rule-schedule-time" type="time" value="02:00"></label>
+        <label class="backup-check"><input id="backup-rule-enabled" type="checkbox" checked><span>Rule enabled</span></label>
+      </div>
+      <div class="form-hint">Scheduled rules run in the BloodCP background scheduler; manual rules run only via <strong>Run now</strong>.</div>
+    </div>
+    <div class="backup-rule-section">
+      <div class="card-title">Backup modes (Restic)</div>
+      <div class="muted small">Restic snapshots are incremental by default (parent snapshot + file metadata) and content-deduplicated across snapshots. These flags tune that behavior; <code>--force</code> ignores the parent and re-reads all files, while <code>--skip-if-unchanged</code> skips creating a snapshot when nothing changed.</div>
+      <div class="backup-check-grid">
+        <label class="backup-check"><input id="backup-rule-exclude-caches" type="checkbox"><span>Exclude cache dirs (<code>--exclude-caches</code>)</span></label>
+        <label class="backup-check"><input id="backup-rule-one-file-system" type="checkbox"><span>Stay on one filesystem (<code>-x</code>)</span></label>
+        <label class="backup-check"><input id="backup-rule-skip-if-unchanged" type="checkbox"><span>Skip snapshot if unchanged</span></label>
+        <label class="backup-check"><input id="backup-rule-force-full" type="checkbox"><span>Force full scan (<code>--force</code>)</span></label>
+        <label class="backup-check"><input id="backup-rule-ignore-ctime" type="checkbox"><span>Ignore ctime changes</span></label>
+        <label class="backup-check"><input id="backup-rule-ignore-inode" type="checkbox"><span>Ignore inode changes</span></label>
+      </div>
+      <div class="form-grid">
+        <label class="login-field"><span>Compression</span>
+          <select id="backup-rule-compression">
+            <option value="auto">Auto (default)</option>
+            <option value="off">Off</option>
+            <option value="fastest">Fastest</option>
+            <option value="better">Better</option>
+            <option value="max">Max</option>
+          </select>
+        </label>
+        <label class="login-field"><span>Exclude dirs containing marker (optional)</span><input id="backup-rule-exclude-if-present" type="text" maxlength="128" spellcheck="false" placeholder=".nobackup"></label>
+      </div>
+    </div>
+    <div class="backup-rule-section">
+      <div class="card-title">Retention policy</div>
+      <div class="form-grid backup-retention-grid">
+        <label class="login-field"><span>Keep last</span><input id="backup-rule-keep-last" type="number" min="0" max="1000" step="1" value="0"></label>
+        <label class="login-field"><span>Keep daily</span><input id="backup-rule-keep-daily" type="number" min="0" max="1000" step="1" value="0"></label>
+        <label class="login-field"><span>Keep weekly</span><input id="backup-rule-keep-weekly" type="number" min="0" max="1000" step="1" value="0"></label>
+        <label class="login-field"><span>Keep monthly</span><input id="backup-rule-keep-monthly" type="number" min="0" max="1000" step="1" value="0"></label>
+        <label class="login-field"><span>Keep yearly</span><input id="backup-rule-keep-yearly" type="number" min="0" max="1000" step="1" value="0"></label>
+      </div>
+      <label class="backup-check"><input id="backup-rule-prune" type="checkbox" checked><span>Run <code>restic forget --prune</code> after a successful backup</span></label>
+      <div class="form-hint">0 disables that keep bucket; set all to 0 to skip automatic forget. Retention runs after each successful rule backup using <code>--keep-last/daily/weekly/monthly/yearly</code>.</div>
+    </div>
+    <div class="login-error" id="backup-rule-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="backup-rule-cancel">Cancel</button>
+      <button class="btn" type="submit" id="backup-rule-save">Save rule</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="backup-restore-modal" hidden>
+  <form class="form-card" id="backup-restore-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="backup-restore-title">Restore snapshot</div>
+        <div class="form-sub" id="backup-restore-sub"></div>
+      </div>
+      <button class="icon-btn small" id="backup-restore-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="backup-restore-repo">
+    <input type="hidden" id="backup-restore-snapshot">
+    <label class="login-field"><span>Restore target directory</span><input id="backup-restore-target" type="text" maxlength="512" spellcheck="false" placeholder="/var/lib/bloodcp/restore/snapshot" required></label>
+    <label class="login-field"><span>Path inside snapshot (optional)</span><input id="backup-restore-include" type="text" maxlength="512" spellcheck="false" placeholder="/home/tructt/Documents"></label>
+    <label class="login-field"><span>Exclude pattern (optional)</span><input id="backup-restore-exclude" type="text" maxlength="256" spellcheck="false" placeholder="*.log or /home/tructt/.cache"></label>
+    <label class="backup-check"><input id="backup-restore-verify" type="checkbox"><span>Verify restored file contents against the repository (<code>--verify</code>)</span></label>
+    <div class="form-hint">Target must be empty/new. Optional include path <b>or</b> exclude pattern (not both). Restores as root with original ownership and <code>restorecon</code>.</div>
+    <div class="login-error" id="backup-restore-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="backup-restore-cancel">Cancel</button>
+      <button class="btn" type="submit" id="backup-restore-save">Restore snapshot</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="container-run-modal" hidden>
+  <form class="form-card" id="container-run-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Run container</div>
+        <div class="form-sub">podman run -d · detached container</div>
+      </div>
+      <button class="icon-btn small" id="container-run-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field span2"><span>Image</span><input id="container-image" type="text" spellcheck="false" placeholder="docker.io/library/alpine:latest" required></label>
+      <label class="login-field"><span>Container name (optional)</span><input id="container-name" type="text" spellcheck="false" placeholder="web"></label>
+      <label class="login-field"><span>Publish ports (optional)</span><input id="container-ports" type="text" spellcheck="false" placeholder="8080:80,8443:443"></label>
+      <label class="login-field span2"><span>Pod (optional)</span><select id="container-pod"><option value="">None (standalone container)</option></select></label>
+      <label class="login-field span2"><span>Command arguments (optional)</span><input id="container-command" type="text" spellcheck="false" placeholder="sleep 3600"></label>
+    </div>
+    <div class="form-hint">Flags are fixed and safe (-d); arguments are passed directly to podman without a shell. Containers joined to a pod publish ports on the pod.</div>
+    <div class="login-error" id="container-run-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="container-run-cancel">Cancel</button>
+      <button class="btn" type="submit" id="container-run-save">Run container</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="container-logs-modal" hidden>
+  <div class="form-card wide">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="container-logs-title">Logs</div>
+        <div class="form-sub" id="container-logs-sub"></div>
+      </div>
+      <button class="icon-btn small" id="container-logs-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <pre class="log-view" id="container-logs-body"></pre>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="container-logs-done">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="pod-create-modal" hidden>
+  <form class="form-card narrow" id="pod-create-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create pod</div>
+        <div class="form-sub">podman pod create · shared network namespace</div>
+      </div>
+      <button class="icon-btn small" id="pod-create-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <label class="login-field"><span>Pod name</span><input id="pod-name" type="text" maxlength="128" spellcheck="false" placeholder="web-pod" required></label>
+    <label class="login-field"><span>Publish ports (optional)</span><input id="pod-ports" type="text" spellcheck="false" placeholder="8080:80,8443:443"></label>
+    <div class="form-hint">Creates an infra container and shared network namespace. Publish ports on the pod for containers joined to it.</div>
+    <div class="login-error" id="pod-create-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="pod-create-cancel">Cancel</button>
+      <button class="btn" type="submit" id="pod-create-save">Create pod</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="image-pull-modal" hidden>
+  <form class="form-card wide" id="image-pull-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Pull image</div>
+        <div class="form-sub">Search default registries or paste an image reference</div>
+      </div>
+      <button class="icon-btn small" id="image-pull-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="seg pull-modes" role="tablist" aria-label="Pull mode">
+      <button type="button" data-pull-mode="search" class="active" role="tab" aria-selected="true">Search registries</button>
+      <button type="button" data-pull-mode="direct" role="tab" aria-selected="false">Direct reference</button>
+    </div>
+    <div id="pull-search-pane">
+      <div class="pull-search-grid">
+        <label class="login-field"><span>Search for</span><input id="image-search-q" type="search" spellcheck="false" placeholder="alpine, nginx, ubi9" aria-label="Search images"></label>
+        <label class="login-field"><span>Registry</span>
+          <select id="image-search-registry">
+            <option value="all">All registries</option>
+            <option value="registry.access.redhat.com">registry.access.redhat.com</option>
+            <option value="registry.redhat.io">registry.redhat.io</option>
+            <option value="docker.io">docker.io</option>
+          </select>
+        </label>
+        <label class="login-field"><span>Tag</span><input id="image-search-tag" type="text" spellcheck="false" value="latest" placeholder="latest"></label>
+      </div>
+      <div class="pull-search-actions">
+        <button class="btn outline compact" type="button" id="image-search-btn">Search</button>
+        <span class="muted small" id="image-search-status"></span>
+      </div>
+      <div class="pull-results" id="image-search-results"><div class="pull-empty">Enter a name and run Search to find images.</div></div>
+      <div class="form-hint">Searches registry.access.redhat.com, registry.redhat.io and docker.io through Podman; some registries or unauthenticated searches may return no results.</div>
+    </div>
+    <div id="pull-direct-pane" hidden>
+      <label class="login-field"><span>Image reference</span><input id="image-pull-image" type="text" spellcheck="false" placeholder="docker.io/library/alpine:latest"></label>
+      <div class="form-hint">Paste any full image reference, optionally with tag or digest. Registry pulls can take a while.</div>
+    </div>
+    <div class="login-error" id="image-pull-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="image-pull-cancel">Cancel</button>
+      <button class="btn" type="submit" id="image-pull-save">Pull image</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="selinux-restorecon-modal" hidden>
+  <form class="form-card narrow" id="selinux-restorecon-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Restore SELinux labels</div>
+        <div class="form-sub">restorecon -R -v &lt;path&gt;</div>
+      </div>
+      <button class="icon-btn small" id="selinux-restorecon-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <label class="login-field"><span>Path</span><input id="selinux-restorecon-path" type="text" spellcheck="false" placeholder="/var/www/html" required></label>
+    <div class="form-hint">Recursively resets file contexts under the path to the active policy defaults.</div>
+    <div class="login-error" id="selinux-restorecon-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="selinux-restorecon-cancel">Cancel</button>
+      <button class="btn" type="submit" id="selinux-restorecon-save">Restore labels</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="firewall-rule-modal" hidden>
+  <form class="form-card narrow" id="firewall-rule-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Add firewall rule</div>
+        <div class="form-sub">Writes both permanent and runtime firewalld configuration</div>
+      </div>
+      <button class="icon-btn small" id="firewall-rule-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <label class="login-field"><span>Zone</span><select id="fw-rule-zone"></select></label>
+    <label class="login-field"><span>Rule type</span>
+      <select id="fw-rule-type">
+        <option value="service">Service</option>
+        <option value="port">Port / range</option>
+        <option value="rich">Rich rule</option>
+      </select>
+    </label>
+    <label class="login-field"><span id="fw-rule-value-label">Service name</span><input id="fw-rule-value" type="text" spellcheck="false" placeholder="http" required></label>
+    <div class="form-hint" id="fw-rule-hint">Service names come from firewalld (e.g. http, https, ssh).</div>
+    <div class="login-error" id="firewall-rule-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="firewall-rule-cancel">Cancel</button>
+      <button class="btn" type="submit" id="firewall-rule-save">Add rule</button>
+    </div>
+  </form>
+</div>
+
+
+<div class="modal-backdrop" id="vm-create-modal" hidden>
+  <form class="form-card tall vm-form-wide" id="vm-create-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Create virtual machine</div>
+        <div class="form-sub">KVM/QEMU virtual machine</div>
+      </div>
+      <button class="icon-btn small" id="vm-create-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field"><span>Name</span><input id="vm-create-name" type="text" maxlength="48" spellcheck="false" placeholder="web-01" required></label>
+      <label class="login-field"><span>Guest OS</span>
+        <select id="vm-create-os">
+          <option value="linux">Linux</option>
+          <option value="windows">Windows</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label class="login-field"><span>vCPUs</span><input id="vm-create-vcpus" type="number" min="1" max="16" step="1" value="2" required></label>
+      <label class="login-field"><span>Memory (MiB)</span><input id="vm-create-memory" type="number" min="256" max="65536" step="256" value="2048" required></label>
+      <label class="login-field"><span>Disk size (GiB)</span><input id="vm-create-disk" type="number" min="1" max="2000" step="1" value="20" required></label>
+      <label class="login-field"><span>Firmware</span>
+        <select id="vm-create-firmware">
+          <option value="bios">BIOS (SeaBIOS)</option>
+          <option value="efi">UEFI (OVMF)</option>
+        </select>
+      </label>
+      <label class="login-field"><span>Disk bus</span>
+        <select id="vm-create-bus">
+          <option value="">Auto (virtio Linux / SATA Windows)</option>
+          <option value="virtio">VirtIO</option>
+          <option value="sata">SATA</option>
+          <option value="scsi">SCSI (virtio-scsi)</option>
+        </select>
+      </label>
+      <label class="login-field"><span>NIC model</span>
+        <select id="vm-create-nic-model">
+          <option value="">Auto (virtio Linux / e1000e Windows)</option>
+          <option value="virtio">virtio</option>
+          <option value="e1000e">e1000e</option>
+          <option value="e1000">e1000</option>
+          <option value="rtl8139">rtl8139</option>
+        </select>
+      </label>
+      <label class="login-field"><span>Network</span><select id="vm-create-network"></select></label>
+      <label class="login-field"><span>CD/DVD ISO (local storage)</span><select id="vm-create-iso"></select></label>
+      <label class="login-field vm-span-2"><span>or download ISO from URL</span><input id="vm-create-iso-url" type="url" spellcheck="false" placeholder="https://example.org/distro.iso (optional; saved into isos storage)"></label>
+      <label class="login-field vm-span-2"><span>Description</span><input id="vm-create-desc" type="text" maxlength="512" placeholder="Optional note"></label>
+      <label class="vm-check vm-span-2"><input type="checkbox" id="vm-create-autostart"><span>Start this VM automatically when the host boots (autostart)</span></label>
+    </div>
+    <div class="form-hint">Creates the VM under the first <code>vms</code> storage location. An ISO URL is downloaded into <code>isos</code>.</div>
+    <div class="login-error" id="vm-create-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="vm-create-cancel">Cancel</button>
+      <button class="btn" type="submit" id="vm-create-save">Create virtual machine</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="vm-import-modal" hidden>
+  <form class="form-card tall vm-form-wide" id="vm-import-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Import virtual machine</div>
+        <div class="form-sub">Import a disk image from storage or URL</div>
+      </div>
+      <button class="icon-btn small" id="vm-import-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field"><span>New VM name</span><input id="vm-import-name" type="text" maxlength="48" spellcheck="false" placeholder="imported-vm" required></label>
+      <label class="login-field"><span>Guest OS</span>
+        <select id="vm-import-os"><option value="linux">Linux</option><option value="windows">Windows</option><option value="other">Other</option></select>
+      </label>
+      <label class="login-field"><span>Import source</span>
+        <select id="vm-import-source-type"><option value="url">Download from URL</option><option value="path">Storage path</option></select>
+      </label>
+      <label class="login-field"><span>Source URL / path</span><input id="vm-import-source" type="text" spellcheck="false" placeholder="https://example.org/image.qcow2" required></label>
+      <label class="login-field"><span>vCPUs</span><input id="vm-import-vcpus" type="number" min="1" max="16" step="1" value="2" required></label>
+      <label class="login-field"><span>Memory (MiB)</span><input id="vm-import-memory" type="number" min="256" max="65536" step="256" value="2048" required></label>
+      <label class="login-field"><span>Firmware</span>
+        <select id="vm-import-firmware"><option value="bios">BIOS (SeaBIOS)</option><option value="efi">UEFI (OVMF)</option></select>
+      </label>
+      <label class="login-field"><span>Disk bus</span>
+        <select id="vm-import-bus"><option value="">Auto</option><option value="virtio">VirtIO</option><option value="sata">SATA</option><option value="scsi">SCSI (virtio-scsi)</option></select>
+      </label>
+      <label class="login-field"><span>Network</span><select id="vm-import-network"></select></label>
+      <label class="login-field"><span>NIC model</span>
+        <select id="vm-import-nic-model"><option value="">Auto</option><option value="virtio">virtio</option><option value="e1000e">e1000e</option><option value="e1000">e1000</option><option value="rtl8139">rtl8139</option></select>
+      </label>
+      <label class="login-field vm-span-2"><span>Description</span><input id="vm-import-desc" type="text" maxlength="512" placeholder="Optional note"></label>
+      <label class="vm-check vm-span-2"><input type="checkbox" id="vm-import-autostart"><span>Start this VM automatically when the host boots (autostart)</span></label>
+    </div>
+    <div class="form-hint">Imports the image into <code>vms</code> storage and creates a BloodCP-managed VM.</div>
+    <div class="login-error" id="vm-import-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="vm-import-cancel">Cancel</button>
+      <button class="btn" type="submit" id="vm-import-save">Import virtual machine</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="vm-hardware-modal" hidden>
+  <form class="form-card tall vm-form-wide" id="vm-hardware-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="vm-hardware-title">Edit hardware</div>
+        <div class="form-sub" id="vm-hardware-sub"></div>
+      </div>
+      <button class="icon-btn small" id="vm-hardware-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="vm-hardware-warning" class="esx-note" hidden></div>
+    <div class="login-error" id="vm-hardware-error" role="alert"></div>
+    <div class="form-grid">
+      <label class="login-field"><span>vCPUs</span><input id="vm-hw-vcpus" type="number" min="1" max="16" step="1" required></label>
+      <label class="login-field"><span>Memory (MiB)</span><input id="vm-hw-memory" type="number" min="256" max="65536" step="256" required></label>
+      <label class="login-field"><span>Disk size (GiB)</span><input id="vm-hw-disk" type="number" min="1" max="2000" step="1"></label>
+      <label class="login-field"><span>Autostart</span>
+        <select id="vm-hw-autostart"><option value="0">Off</option><option value="1">On</option></select>
+      </label>
+      <label class="login-field vm-span-2"><span>Description</span><input id="vm-hw-desc" type="text" maxlength="512" placeholder="Optional note"></label>
+    </div>
+    <div class="esx-section-title" style="margin-top:8px">Network adapters</div>
+    <div id="vm-hw-nics" class="vm-hw-nics"></div>
+    <div class="esx-inline-actions">
+      <button class="esx-btn" type="button" id="vm-hw-add-nic">+ Add network adapter</button>
+    </div>
+    <div class="form-hint">Requires the VM to be stopped. MAC addresses are preserved; disk growth is disabled while snapshots exist.</div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="vm-hardware-cancel">Cancel</button>
+      <button class="btn" type="submit" id="vm-hardware-save">Save hardware</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="vm-networks-modal" hidden>
+  <div class="form-card tall vm-networks-card">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Virtual networks</div>
+        <div class="form-sub">libvirt networks: NAT, routed, isolated and bridge</div>
+      </div>
+      <button class="icon-btn small" id="vm-networks-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="vm-networks-body"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="vm-clone-modal" hidden>
+  <form class="form-card" id="vm-clone-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="vm-clone-title">Clone virtual machine</div>
+        <div class="form-sub" id="vm-clone-sub"></div>
+      </div>
+      <button class="icon-btn small" id="vm-clone-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="vm-clone-source">
+    <div class="form-grid">
+      <label class="login-field"><span>New VM name</span><input id="vm-clone-name" type="text" maxlength="48" spellcheck="false" placeholder="web-01-clone" required></label>
+      <label class="login-field"><span>Clone type</span>
+        <select id="vm-clone-mode">
+          <option value="linked">Linked clone (fast qcow2 overlay)</option>
+          <option value="full">Full copy (independent disks)</option>
+        </select>
+      </label>
+      <label class="login-field"><span>Source state</span><select id="vm-clone-snapshot"></select></label>
+      <label class="login-field"><span>Description</span><input id="vm-clone-desc" type="text" maxlength="512" placeholder="Optional note"></label>
+    </div>
+    <div class="form-hint" id="vm-clone-hint">Linked clones share the source base layer; full clones copy the disk. The source VM must be stopped.</div>
+    <div class="login-error" id="vm-clone-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="vm-clone-cancel">Cancel</button>
+      <button class="btn" type="submit" id="vm-clone-save">Clone virtual machine</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="vm-iso-modal" hidden>
+  <form class="form-card narrow" id="vm-iso-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Attach CD/DVD ISO</div>
+        <div class="form-sub" id="vm-iso-sub"></div>
+      </div>
+      <button class="icon-btn small" id="vm-iso-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <label class="login-field"><span>ISO image</span><select id="vm-iso-select"></select></label>
+    <div class="form-hint">ISOs come from registered <code>isos</code> storage. The VM must be stopped.</div>
+    <div class="login-error" id="vm-iso-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="vm-iso-cancel">Cancel</button>
+      <button class="btn" type="submit" id="vm-iso-save">Attach ISO</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="vm-delete-modal" hidden>
+  <form class="form-card narrow" id="vm-delete-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Delete virtual machine</div>
+        <div class="form-sub" id="vm-delete-sub"></div>
+      </div>
+      <button class="icon-btn small" id="vm-delete-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="vm-delete-name">
+    <label class="vm-check"><input type="checkbox" id="vm-delete-storage" checked><span>Also delete VM disk files (the qcow2 chain directory and all snapshots)</span></label>
+    <div class="form-hint">Deleting storage removes the VM directory. Undefine only removes the VM definition.</div>
+    <div class="login-error" id="vm-delete-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="vm-delete-cancel">Cancel</button>
+      <button class="btn danger" type="submit" id="vm-delete-save">Delete virtual machine</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="vm-storage-modal" hidden>
+  <div class="form-card vm-storage-card">
+    <div class="form-head">
+      <div>
+        <div class="form-title">Virtual machine storage</div>
+        <div class="form-sub">Storage locations and ISO images</div>
+      </div>
+      <button class="icon-btn small" id="vm-storage-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="vm-storage-body"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="sandbox-templates-modal" hidden>
+  <div class="form-card wide sandbox-templates-card">
+    <div class="form-head">
+      <div>
+        <div class="form-title">OS templates</div>
+        <div class="form-sub">Download lightweight Linux images for Cloud Hypervisor microVMs</div>
+      </div>
+      <button class="icon-btn small" id="sandbox-templates-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="sandbox-templates-body"></div>
+    <div class="form-hint">Downloads the upstream <b>latest stable release</b> read-only into <code>templates/</code>. Each microVM gets a private writable root-disk copy.</div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="sandbox-templates-done">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="sandbox-create-modal" hidden>
+  <form class="form-card tall vm-form-wide" id="sandbox-create-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title">New microVM</div>
+        <div class="form-sub">Cloud Hypervisor · direct kernel boot</div>
+      </div>
+      <button class="icon-btn small" id="sandbox-create-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-grid">
+      <label class="login-field vm-span-2"><span>Source</span><select id="sandbox-create-template"></select></label>
+      <label class="login-field"><span>Name</span><input id="sandbox-create-name" type="text" maxlength="48" spellcheck="false" placeholder="sandbox-01" required></label>
+      <label class="login-field"><span>Memory (MiB)</span><input id="sandbox-create-memory" type="number" min="128" max="65536" step="128" value="512" required></label>
+      <label class="login-field"><span>vCPUs</span><input id="sandbox-create-vcpus" type="number" min="1" max="16" step="1" value="1" required></label>
+      <label class="login-field"><span>Network</span><select id="sandbox-create-network"></select></label>
+      <label class="login-field vm-span-2 sandbox-manual-field"><span>Kernel image path</span><input id="sandbox-create-kernel" type="text" maxlength="512" spellcheck="false" placeholder="/boot/vmlinuz-6.12.0-…"></label>
+      <label class="login-field vm-span-2 sandbox-manual-field"><span>Initrd image path (optional)</span><input id="sandbox-create-initrd" type="text" maxlength="512" spellcheck="false" placeholder="/boot/initramfs-6.12.0-….img"></label>
+      <label class="login-field vm-span-2 sandbox-manual-field"><span>Root disk image path (optional)</span><input id="sandbox-create-disk" type="text" maxlength="512" spellcheck="false" placeholder="/var/lib/bloodcp/sandbox/images/root.qcow2"></label>
+      <label class="login-field vm-span-2"><span>Kernel cmdline</span><input id="sandbox-create-cmdline" type="text" maxlength="512" spellcheck="false" value="console=ttyS0 root=/dev/vda rw" required></label>
+    </div>
+    <div class="form-hint" id="sandbox-create-template-note" hidden></div>
+    <div class="form-hint" id="sandbox-create-hint">Kernel, initrd and disk are existing files on this host (raw, qcow2, vhd, vhdx or vmdk disk; files are not copied or deleted by BloodCP). Cloud Hypervisor has no user-mode NAT: leave TAP empty or attach an existing host TAP interface.</div>
+    <div class="login-error" id="sandbox-create-error" role="alert"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="sandbox-create-cancel">Cancel</button>
+      <button class="btn" type="submit" id="sandbox-create-save">Create microVM</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="sandbox-resize-modal" hidden>
+  <form class="form-card narrow sandbox-resize-card" id="sandbox-resize-form" autocomplete="off">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="sandbox-resize-title">Resize microVM</div>
+        <div class="form-sub" id="sandbox-resize-sub"></div>
+      </div>
+      <button class="icon-btn small" id="sandbox-resize-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <input type="hidden" id="sandbox-resize-name">
+    <div class="sandbox-resize-block">
+      <div class="sandbox-resize-block-title">vCPUs</div>
+      <label class="login-field"><span>vCPUs (1-16)</span><input id="sandbox-resize-vcpus" type="number" min="1" max="16" step="1" required></label>
+      <div class="form-hint">Running microVMs use live resize (online new CPUs in the guest if needed); stopped microVMs apply on next start.</div>
+      <div class="login-error" id="sandbox-resize-error" role="alert"></div>
+      <div class="form-actions">
+        <button class="btn" type="submit" id="sandbox-resize-save">Resize vCPUs</button>
+      </div>
+    </div>
+    <div class="sandbox-resize-block" id="sandbox-resize-disk-section">
+      <div class="sandbox-resize-block-title">Root disk</div>
+      <div class="form-sub" id="sandbox-resize-disk-current"></div>
+      <label class="login-field"><span>New size (MiB)</span><input id="sandbox-resize-disk-mib" type="number" min="1" max="16777216" step="1"></label>
+      <div class="form-hint">Grow-only; live resize when running, <code>qemu-img</code> when stopped. Grow the guest partition/filesystem afterwards.</div>
+      <div class="login-error" id="sandbox-resize-disk-error" role="alert"></div>
+      <div class="form-actions">
+        <button class="btn" type="button" id="sandbox-resize-disk-save">Resize disk</button>
+      </div>
+    </div>
+    <div class="form-actions sandbox-resize-footer">
+      <button class="btn outline" type="button" id="sandbox-resize-cancel">Close</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop" id="sandbox-details-modal" hidden>
+  <div class="form-card vm-details-card sandbox-details-card">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="sandbox-details-title">MicroVM details</div>
+        <div class="form-sub" id="sandbox-details-sub"></div>
+      </div>
+      <button class="icon-btn small" id="sandbox-details-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="esx-tabs" role="tablist" id="sandbox-details-tabs">
+      <button class="esx-tab active" type="button" role="tab" data-sandbox-detail-tab="details">Details</button>
+      <button class="esx-tab" type="button" role="tab" data-sandbox-detail-tab="counters">Counters</button>
+      <button class="esx-tab" type="button" role="tab" data-sandbox-detail-tab="logs">Logs</button>
+    </div>
+    <div class="esx-tab-body vm-details-body sandbox-details-body" id="sandbox-details-body"></div>
+    <div class="vm-details-actions sandbox-details-actions">
+      <span class="muted small" id="sandbox-details-updated"></span>
+      <button class="btn outline compact" type="button" id="sandbox-details-refresh">Refresh</button>
+      <button class="btn outline" type="button" id="sandbox-details-done">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop vm-console-backdrop" id="sandbox-console-modal" hidden>
+  <div class="vm-console-shell" id="sandbox-console-shell" tabindex="-1">
+    <div class="vm-console-bar sandbox-console-bar">
+      <div class="vm-console-id">
+        <span class="vm-console-live" id="sandbox-console-live"></span>
+        <span class="vm-console-name" id="sandbox-console-name">MicroVM</span>
+        <span class="vm-console-status" id="sandbox-console-status">Connecting…</span>
+      </div>
+      <div class="vm-console-actions">
+        <button class="vm-tb-btn" id="sandbox-console-font-dec" type="button" aria-label="Decrease console font size">−</button>
+        <span class="sandbox-console-fontsize" id="sandbox-console-font-size">13px</span>
+        <button class="vm-tb-btn" id="sandbox-console-font-inc" type="button" aria-label="Increase console font size">+</button>
+        <span class="vm-console-sep"></span>
+        <button class="vm-tb-btn" id="sandbox-console-paste" type="button">Paste</button>
+        <span class="vm-console-sep"></span>
+        <button class="vm-tb-btn vm-tb-danger" id="sandbox-console-close" type="button">Close</button>
+      </div>
+    </div>
+    <div class="vm-console-stage sandbox-console-stage">
+      <div id="sandbox-console-host" class="sandbox-console-host"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop vm-console-backdrop" id="vm-console-modal" hidden>
+  <div class="vm-console-shell" id="vm-console-shell" tabindex="-1">
+    <div class="vm-console-bar" id="vm-console-bar">
+      <div class="vm-console-id">
+        <span class="vm-console-live" id="vm-console-live"></span>
+        <span class="vm-console-name" id="vm-console-name">VM</span>
+        <span class="vm-console-status" id="vm-console-status">Connecting…</span>
+        <span class="vm-console-frame" id="vm-console-frame"></span>
+      </div>
+      <div class="vm-console-actions">
+        <div class="vm-menu-wrap">
+          <button class="vm-tb-btn" id="vc-power-btn" type="button" aria-haspopup="true" aria-expanded="false">Power <span class="vm-caret">▾</span></button>
+          <div class="vm-menu" id="vc-power-menu" hidden>
+            <button type="button" data-vc-action="power-start">Start</button>
+            <div class="vm-menu-sep"></div>
+            <button type="button" data-vc-action="power-force-off">Force off</button>
+          </div>
+        </div>
+        <div class="vm-menu-wrap">
+          <button class="vm-tb-btn" id="vc-sendkey-btn" type="button" aria-haspopup="true" aria-expanded="false">Send Key <span class="vm-caret">▾</span></button>
+          <div class="vm-menu" id="vc-sendkey-menu" hidden>
+            <button type="button" data-vc-key="ctrl-alt-del">Ctrl+Alt+Del</button>
+            <button type="button" data-vc-key="ctrl-alt-backspace">Ctrl+Alt+Backspace</button>
+            <button type="button" data-vc-key="printscreen">PrintScreen</button>
+            <div class="vm-menu-sep"></div>
+            <div class="vm-fkeys" id="vc-fkeys"></div>
+          </div>
+        </div>
+        <div class="vm-menu-wrap">
+          <button class="vm-tb-btn" id="vc-view-btn" type="button" aria-haspopup="true" aria-expanded="false">View <span class="vm-caret">▾</span></button>
+          <div class="vm-menu" id="vc-view-menu" hidden>
+            <button type="button" data-vc-view="fit"><span class="vm-check">✓</span>Fit window</button>
+            <button type="button" data-vc-view="actual"><span class="vm-check"></span>Actual size</button>
+            <div class="vm-menu-sep"></div>
+            <button type="button" data-vc-view="lowlatency"><span class="vm-check"></span>Low latency (reduce quality)</button>
+            <button type="button" data-vc-view="dot"><span class="vm-check"></span>Show pointer dot</button>
+          </div>
+        </div>
+        <span class="vm-console-sep"></span>
+        <button class="vm-tb-btn" id="vc-grab" type="button">Grab</button>
+        <button class="vm-tb-btn" id="vc-reconnect" type="button">Reconnect</button>
+        <button class="vm-tb-btn" id="vc-screenshot" type="button" aria-label="Save screenshot (Ctrl+Alt+Print)" data-tooltip="Save screenshot (Ctrl+Alt+Print)">Screenshot</button>
+        <button class="vm-tb-btn" id="vc-fullscreen" type="button" aria-label="Fullscreen — hides browser bars (Ctrl+Alt+F)" data-tooltip="Fullscreen — hides browser bars (Ctrl+Alt+F)">Fullscreen</button>
+        <button class="vm-tb-btn" id="vc-hide-toolbar" type="button" aria-label="Hide toolbar (F9)" data-tooltip="Hide toolbar (F9)">Hide UI</button>
+        <button class="vm-tb-btn" id="vc-detach" type="button" aria-label="Open console in a new window" data-tooltip="Open console in a new browser window">Detach ↗</button>
+        <span class="vm-console-sep"></span>
+        <button class="vm-tb-btn vm-tb-danger" id="vc-close" type="button">Close</button>
+      </div>
+    </div>
+    <button class="vm-console-reveal" id="vc-reveal" type="button" hidden>Show toolbar (F9)</button>
+    <div class="vm-console-stage">
+      <iframe id="vm-console-frame-el" class="vm-console-frame" title="Virtual machine console" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+      <div class="vm-console-loading" id="vm-console-loading"><span class="vm-spinner"></span><span id="vm-console-loading-text">Connecting to console…</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="vm-details-modal" hidden>
+  <div class="form-card vm-details-card">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="vm-details-title">Virtual machine details</div>
+        <div class="form-sub" id="vm-details-sub"></div>
+      </div>
+      <button class="icon-btn small" id="vm-details-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="esx-tabs" role="tablist" id="vm-details-tabs">
+      <button class="esx-tab" type="button" role="tab" data-vm-detail-tab="summary">Summary</button>
+      <button class="esx-tab" type="button" role="tab" data-vm-detail-tab="snapshots"><span>Snapshots</span><span class="esx-tab-count" id="vm-details-snap-count">0</span></button>
+      <button class="esx-tab" type="button" role="tab" data-vm-detail-tab="storage">Disks &amp; media</button>
+    </div>
+    <div class="esx-tab-body vm-details-body" id="vm-details-body"></div>
+    <div class="vm-details-actions">
+      <button class="esx-btn danger" type="button" id="vm-details-delete">Delete</button>
+      <button class="esx-btn" type="button" id="vm-details-clone">Clone</button>
+      <button class="btn outline" type="button" id="vm-details-close-btn">Close</button>
+    </div>
+  </div>
+</div>
+
+
+<div class="modal-backdrop" id="vm-usb-modal" hidden>
+  <div class="form-card wide vm-usb-card">
+    <div class="form-head">
+      <div>
+        <div class="form-title" id="vm-usb-title">USB passthrough</div>
+        <div class="form-sub" id="vm-usb-sub">Host USB devices</div>
+      </div>
+      <button class="icon-btn small" id="vm-usb-close" type="button" aria-label="Close" data-tooltip="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="vm-usb-body"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="vm-usb-refresh">Refresh</button>
+      <button class="btn outline" type="button" id="vm-usb-done">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="confirm-modal" hidden>
+  <div class="form-card narrow">
+    <div class="form-title" id="confirm-title">Confirm action</div>
+    <div class="form-sub" id="confirm-sub"></div>
+    <div class="form-actions">
+      <button class="btn outline" type="button" id="confirm-cancel">Cancel</button>
+      <button class="btn danger" type="button" id="confirm-ok">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="assertive"></div>
+<script src="/app.js"></script>
+</body>
+</html>

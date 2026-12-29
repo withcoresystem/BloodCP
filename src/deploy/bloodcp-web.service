@@ -1,0 +1,20 @@
+[Unit]
+Description=BloodCP web console (Blood HTTP server on :9091)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/bloodcp-web
+Environment=BLOODCP_WEB=/usr/local/share/bloodcp/web
+Environment=BLOODCP_PORT=9091
+Environment=BLOODCP_BIND=127.0.0.1
+Environment=BLOODCP_COOKIE_SECURE=auto
+Environment=BLOODCP_AUDIT_LOG=/var/log/bloodcp/audit.log
+RuntimeDirectory=bloodcp-term
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

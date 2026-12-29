@@ -1,0 +1,12 @@
+module bloodcp_iouring 1.0;
+
+require {
+    type bloodcp_t;
+    type io_uring_t;
+    class anon_inode { create map read write };
+}
+
+# Blood's runtime may create, mmap and use an io_uring ring when the web
+# server starts. Base policies that define io_uring_t get this optional
+# module; older EL policies that lack it are skipped by install.sh.
+allow bloodcp_t io_uring_t:anon_inode { create map read write };

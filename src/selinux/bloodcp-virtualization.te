@@ -1,0 +1,13 @@
+module bloodcp_virt 1.0;
+
+require {
+    type virtqemud_t;
+    type unconfined_service_t;
+    class dir { search };
+    class file { getattr open read };
+}
+
+# EL10 modular libvirt QEMU daemon reads /proc/<pid>/stat for the
+# unconfined_service_t BloodCP helper when connecting to libvirt.
+allow virtqemud_t unconfined_service_t:dir search;
+allow virtqemud_t unconfined_service_t:file { getattr open read };

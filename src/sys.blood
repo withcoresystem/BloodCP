@@ -1,0 +1,397 @@
+/// System data collection and pure parsing helpers for BloodCP.
+///
+/// Everything here is local to the node: files in /proc and /etc, plus the
+/// systemctl, journalctl, date and df binaries. No network service is used.
+namespace bloodcp
+
+/// A finished child process captured through std.sys.Process.
+pub struct CmdResult {
+    pub ok: bool
+    pub stdout: str
+    pub stderr: str
+}
+
+/// CPU time totals from the first line of /proc/stat.
+@derive(Copy)
+pub struct CpuStat {
+    pub total: u64
+    pub idle: u64
+}
+
+pub struct LoadAvg {
+    pub l1: f32
+    pub l5: f32
+    pub l15: f32
+    pub label: str
+}
+
+@derive(Copy)
+pub struct MemInfo {
+    pub total_kb: u64
+    pub available_kb: u64
+    pub swap_total_kb: u64
+    pub swap_free_kb: u64
+}
+
+pub struct MountRow {
+    pub target: str
+    pub size: u64
+    pub used: u64
+    pub pct: u64
+}
+
+/// One loaded systemd service unit.
+pub struct SvcRow {
+    pub unit: str
+    pub load: str
+    pub active: str
+    pub sub: str
+    pub desc: str
+}
+
+/// Everything the Overview page shows, read in one refresh.
+pub struct Overview {
+    pub hostname: str
+    pub os_pretty: str
+    pub kernel: str
+    pub uptime_s: u64
+    pub cores: u64
+    pub load: LoadAvg
+    pub cpu: CpuStat
+    pub cpu_pct: f32
+    pub mem: MemInfo
+    pub mounts: Vec<MountRow>
+    pub updated: str
+}
+
+fn is_ws(b: u8) -> bool { b == 32u8 || b == 9u8 }
+
+/// Split a line on ASCII spaces and tabs, dropping empty fields.
+pub fn split_ws(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = line.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && is_ws(line.byte(i)) { i += 1 }
+        if i >= n { break }
+        let start = i
+        while i < n && !is_ws(line.byte(i)) { i += 1 }
+        out.push(line[start..i].clone())
+    }
+    out
+}
+
+/// The first decimal integer in `text`, or 0.
+pub fn first_u64(text: str) -> u64 {
+    let n = text.len()
+    let i: u64 = 0
+    while i < n && !(text.byte(i) >= 48u8 && text.byte(i) <= 57u8) { i += 1 }
+    let v: u64 = 0
+    while i < n && text.byte(i) >= 48u8 && text.byte(i) <= 57u8 {
+        v = v * 10u64 + (text.byte(i) - 48u8).to_u64()
+        i += 1
+    }
+    v
+}
+
+pub fn parse_meminfo(text: str) -> MemInfo {
+    let total: u64 = 0
+    let avail: u64 = 0
+    let stotal: u64 = 0
+    let sfree: u64 = 0
+    for line in text.lines() {
+        if line.starts_with("MemTotal:") { total = first_u64(line) }
+        else if line.starts_with("MemAvailable:") { avail = first_u64(line) }
+        else if line.starts_with("SwapTotal:") { stotal = first_u64(line) }
+        else if line.starts_with("SwapFree:") { sfree = first_u64(line) }
+    }
+    MemInfo { total_kb: total, available_kb: avail, swap_total_kb: stotal, swap_free_kb: sfree }
+}
+
+pub fn parse_loadavg(text: str) -> LoadAvg {
+    let toks = split_ws(text)
+    if toks.len() < 3u64 {
+        return LoadAvg { l1: 0.0, l5: 0.0, l15: 0.0, label: "0.00 / 0.00 / 0.00" }
+    }
+    let l1: f32 = std.num.parse_f32(toks[0]) ?? 0.0
+    let l5: f32 = std.num.parse_f32(toks[1]) ?? 0.0
+    let l15: f32 = std.num.parse_f32(toks[2]) ?? 0.0
+    LoadAvg { l1, l5, l15, label: "${toks[0]} / ${toks[1]} / ${toks[2]}" }
+}
+
+pub fn parse_cpu_stat(text: str) -> CpuStat {
+    for line in text.lines() {
+        if line.starts_with("cpu ") || line.starts_with("cpu\t") {
+            let toks = split_ws(line)
+            if toks.len() >= 9u64 {
+                let total: u64 = 0
+                let idle: u64 = 0
+                for i in 1u64..9u64 {
+                    let v = std.num.parse_u64(toks[i]) ?? 0
+                    total += v
+                    if i == 4u64 || i == 5u64 { idle += v }
+                }
+                return CpuStat { total, idle }
+            }
+        }
+    }
+    CpuStat { total: 0, idle: 0 }
+}
+
+/// Busy CPU fraction between two /proc/stat samples, in 0..1.
+pub fn cpu_usage(prev: CpuStat, now: CpuStat) -> f32 {
+    if now.total <= prev.total { return 0.0 }
+    let dtotal = now.total - prev.total
+    if now.idle >= now.total { return 0.0 }
+    let busy_now = now.total - now.idle
+    if busy_now <= prev.total - prev.idle { return 0.0 }
+    let busy = busy_now - (prev.total - prev.idle)
+    if busy >= dtotal { return 1.0 }
+    busy.to_f32() / dtotal.to_f32()
+}
+
+pub fn parse_os_pretty(text: str) -> str {
+    for line in text.lines() {
+        if line.starts_with("PRETTY_NAME=") {
+            let v = line[12..].trim()
+            if v.len() >= 2u64 && v.starts_with("\"") && v.ends_with("\"") {
+                return v[1..v.len() - 1u64].clone()
+            }
+            return v.clone()
+        }
+    }
+    ""
+}
+
+pub fn count_cpus(text: str) -> u64 {
+    let c: u64 = 0
+    for line in text.lines() {
+        if line.starts_with("processor") { c += 1 }
+    }
+    c
+}
+
+/// CPU model name from /proc/cpuinfo (first `model name` line).
+pub fn parse_cpu_model(text: str) -> str {
+    for line in text.lines() {
+        if line.starts_with("model name") || line.starts_with("Hardware") || line.starts_with("Processor") {
+            let idx = try { std.text.find(line, ":")? } catch { std.NotFound { .. } => continue }
+            let value = line[idx + 1u64..].trim()
+            if !value.is_empty() { return value.clone() }
+        }
+    }
+    ""
+}
+
+pub fn parse_df(text: str) -> Vec<MountRow> {
+    let out: Vec<MountRow> = []
+    let header = true
+    for line in text.lines() {
+        if header { header = false; continue }
+        let toks = split_ws(line)
+        if toks.len() < 4u64 { continue }
+        let size = std.num.parse_u64(toks[1]) ?? 0
+        let used = std.num.parse_u64(toks[2]) ?? 0
+        out.push(MountRow { target: toks[0].clone(), size, used, pct: first_u64(toks[3]) })
+    }
+    out
+}
+
+/// Strip the leading failure marker systemctl prints for failed units.
+pub fn clean_unit(tok: str) -> str {
+    let n = tok.len()
+    let i: u64 = 0
+    while i < n {
+        let b = tok.byte(i)
+        if b == 42u8 || b >= 128u8 { i += 1 } else { break }
+    }
+    tok[i..].clone()
+}
+
+pub fn parse_svc_line(line: str) -> Option<SvcRow> {
+    let s = line.trim()
+    if s.is_empty() { return .None }
+    let n = s.len()
+    let i: u64 = 0
+    let toks: Vec<str> = []
+    while i < n && toks.len() < 5u64 {
+        while i < n && is_ws(s.byte(i)) { i += 1 }
+        if i >= n { break }
+        let start = i
+        while i < n && !is_ws(s.byte(i)) { i += 1 }
+        toks.push(s[start..i].clone())
+    }
+    if toks.len() < 4u64 { return .None }
+    let base: u64 = if clean_unit(toks[0]).is_empty() { 1u64 } else { 0u64 }
+    if toks.len() < base + 4u64 { return .None }
+    let unit = clean_unit(toks[base])
+    if unit.is_empty() { return .None }
+    let header_tokens = base + 4u64
+    let j: u64 = 0
+    let skipped: u64 = 0
+    while j < n && skipped < header_tokens {
+        while j < n && is_ws(s.byte(j)) { j += 1 }
+        while j < n && !is_ws(s.byte(j)) { j += 1 }
+        skipped += 1u64
+    }
+    .Some(SvcRow {
+        unit,
+        load: toks[base + 1u64].clone(),
+        active: toks[base + 2u64].clone(),
+        sub: toks[base + 3u64].clone(),
+        desc: s[j..n].trim().clone(),
+    })
+}
+
+pub fn parse_services(text: str) -> Vec<SvcRow> {
+    let out: Vec<SvcRow> = []
+    for line in text.lines() {
+        if parse_svc_line(line) is .Some(row) {
+            if row.load != "not-found" { out.push(row) }
+        }
+    }
+    out
+}
+
+pub fn count_active(all: [SvcRow]) -> u64 {
+    let n: u64 = 0
+    for row in all { if row.active == "active" { n += 1 } }
+    n
+}
+
+pub fn count_failed(all: [SvcRow]) -> u64 {
+    let n: u64 = 0
+    for row in all { if row.active == "failed" { n += 1 } }
+    n
+}
+
+/// A normalized f32 ratio as a 0..100 integer.
+pub fn pct_int(ratio: f32) -> u64 {
+    let rounded = (std.f32.clamp(ratio, 0.0, 1.0) * 100.0 + 0.5).to_u64()
+    if rounded > 100u64 { 100u64 } else { rounded }
+}
+
+pub fn mem_used_kb(m: MemInfo) -> u64 {
+    if m.available_kb >= m.total_kb { 0 } else { m.total_kb - m.available_kb }
+}
+
+pub fn mem_ratio(m: MemInfo) -> f32 {
+    if m.total_kb == 0u64 { return 0.0 }
+    mem_used_kb(m).to_f32() / m.total_kb.to_f32()
+}
+
+pub fn mount_ratio(m: MountRow) -> f32 {
+    if m.size == 0u64 { return 0.0 }
+    m.used.to_f32() / m.size.to_f32()
+}
+
+pub fn read_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    .Some(text)
+}
+
+/// Run a program, capturing stdout and stderr. None when the spawn fails or
+/// the program exits non-zero.
+pub fn run_cmd(program: str, args: [str], timeout_ns: u64) -> Option<CmdResult> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for i in 0..args.len() {
+        cmd.args.push(args[i].clone())
+    }
+    cmd.timeout_ns = timeout_ns
+    let out = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.Nonzero { output } => output,
+        std.sys.IoError { .. } => return .None,
+    }
+    let ok = match out.status {
+        .Code { code } => code == 0u8,
+        _ => false,
+    }
+    .Some(CmdResult { ok, stdout: out.stdout, stderr: out.stderr })
+}
+
+/// Filesystem usage for local mounts from df.
+pub fn load_mounts() -> Vec<MountRow> needs { std.sys.Process } {
+    let res = run_cmd("df",
+        ["-B1", "--output=target,size,used,pcent",
+         "-x", "tmpfs", "-x", "devtmpfs", "-x", "efivarfs", "-x", "overlay", "-x", "squashfs"],
+        5_000_000_000)
+    if res is .Some(r) { return parse_df(r.stdout) }
+    []
+}
+
+pub fn load_overview(prev: CpuStat) -> Overview needs { std.sys.Fs, std.sys.Process } {
+    let hostname = (read_text("/proc/sys/kernel/hostname") ?? "").trim().clone()
+    let os_pretty = parse_os_pretty(read_text("/etc/os-release") ?? "")
+    let kernel = (read_text("/proc/sys/kernel/osrelease") ?? "").trim().clone()
+    let uptime_s = first_u64(read_text("/proc/uptime") ?? "")
+    let cores = count_cpus(read_text("/proc/cpuinfo") ?? "")
+    let load = parse_loadavg(read_text("/proc/loadavg") ?? "")
+    let cpu = parse_cpu_stat(read_text("/proc/stat") ?? "")
+    let cpu_pct = cpu_usage(prev, cpu)
+    let mem = parse_meminfo(read_text("/proc/meminfo") ?? "")
+    let mounts = load_mounts()
+    let date = run_cmd("date", ["+%H:%M:%S"], 2_000_000_000)
+    let updated: str = "--:--:--"
+    if date is .Some(r) { updated = r.stdout.trim().clone() }
+    let ov = Overview {
+        hostname, os_pretty, kernel, uptime_s, cores, load, cpu, cpu_pct, mem, mounts, updated,
+    }
+    ov
+}
+
+pub fn load_services() -> Vec<SvcRow> needs { std.sys.Process } {
+    let res = run_cmd("systemctl",
+        ["list-units", "--type=service", "--all", "--no-pager", "--no-legend", "--plain"],
+        5_000_000_000)
+    if res is .Some(r) { return parse_services(r.stdout) }
+    []
+}
+
+/// `systemctl list-unit-files` output; used for the Services startup filter.
+pub fn load_unit_files() -> str needs { std.sys.Process } {
+    let res = run_cmd("systemctl",
+        ["list-unit-files", "--type=service", "--no-pager", "--no-legend", "--plain"],
+        5_000_000_000)
+    if res is .Some(r) { return r.stdout }
+    ""
+}
+
+/// Enablement state (enabled/disabled/static/masked/...) of a unit in the
+/// `list-unit-files` listing.
+pub fn unit_file_state(listing: str, unit: str) -> str {
+    for line in listing.lines() {
+        let toks = split_ws(line)
+        if toks.len() >= 2u64 && toks[0] == unit { return toks[1].clone() }
+    }
+    "unknown"
+}
+
+pub fn load_logs(kernel: bool, limit: u64) -> Vec<str> needs { std.sys.Process } {
+    let n = if limit < 80u64 { 80u64 } else if limit > 10000u64 { 10000u64 } else { limit }
+    let res = if kernel {
+        run_cmd("journalctl", ["-k", "-n", "${n}", "--no-pager", "-o", "short-iso"], 5_000_000_000)
+    } else {
+        run_cmd("journalctl", ["-n", "${n}", "--no-pager", "-o", "short-iso"], 5_000_000_000)
+    }
+    if res is .Some(r) { return r.stdout.lines() }
+    let failed: Vec<str> = []
+    failed.push("journalctl is not available or returned an error.")
+    failed
+}
+
+/// First non-empty line of a command's error text, trimmed to 160 bytes.
+pub fn first_error_line(text: str) -> str {
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        if t.len() > 160u64 {
+            let cut = t.floor_char_boundary(160u64)
+            return t[..cut].clone()
+        }
+        return t.clone()
+    }
+    ""
+}

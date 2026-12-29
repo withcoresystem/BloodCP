@@ -1,0 +1,13 @@
+module bloodcp_systemd 1.0;
+
+require {
+    type bloodcp_t;
+    attribute systemd_unit_file_type;
+    class service { status };
+}
+
+# systemd 262+ (Fedora 45) checks the status permission on every loaded unit's
+# unit-file type while servicing systemctl list-units. Cover all unit file
+# types via the base policy attribute, not just systemd_unit_file_t. Loaded
+# only on base policies that expose the attribute.
+allow bloodcp_t systemd_unit_file_type:service status;

@@ -1,0 +1,568 @@
+/// Pure tests for the web console's NetworkManager JSON helpers.
+namespace bloodcpweb
+
+test "json_object_path reads an object-path property from busctl JSON" {
+    let raw = r#"{"type":"a{sv}","data":[{"Interface":{"type":"s","data":"enp1s0"},"ActiveConnection":{"type":"o","data":"/org/freedesktop/NetworkManager/ActiveConnection/2"},"Ip4Config":{"type":"o","data":"/"}}]}"#
+    if json_object_path(raw, "ActiveConnection") is .Some(path) {
+        assert path == "/org/freedesktop/NetworkManager/ActiveConnection/2"
+    } else { assert false }
+    assert json_object_path(raw, "Ip4Config") == .Some("/")
+    assert json_object_path(raw, "Nope") is .None
+}
+
+test "device_paths extracts the object paths from GetDevices JSON" {
+    let raw = r#"{"type":"ao","data":[["/org/freedesktop/NetworkManager/Devices/1","/org/freedesktop/NetworkManager/Devices/2"]]}"#
+    let paths = device_paths(raw)
+    assert paths.len() == 2u64
+    assert paths[0] == "/org/freedesktop/NetworkManager/Devices/1"
+    assert paths[1] == "/org/freedesktop/NetworkManager/Devices/2"
+    assert device_paths(r#"{"type":"ao","data":[[]]}"#).len() == 0u64
+}
+
+test "quoted_strings handles escaped quotes and plain text" {
+    let values = quoted_strings(r#"{"a":"one","b":"two","c":"say \"hi\""}"#)
+    assert values.len() == 6u64
+    assert values[0] == "a"
+    assert values[1] == "one"
+    assert values[2] == "b"
+    assert values[3] == "two"
+    assert values[4] == "c"
+    assert values[5] == r#"say \"hi\""#
+}
+
+test "hex helpers round-trip bytes" {
+    let bytes = hex_decode("68656c6c6f0a00ff")
+    assert bytes.len() == 8u64
+    assert bytes[0] == 104u8
+    assert bytes[5] == 10u8
+    assert bytes[7] == 255u8
+    assert hex_encode(bytes.view_of()) == "68656c6c6f0a00ff"
+    assert hex_decode("zz").len() == 0u64
+    assert hex_decode("").len() == 0u64
+    assert hex_decode("abc").len() == 0u64
+}
+
+test "wildcard_match handles literal and star patterns" {
+    assert wildcard_match("*", "")
+    assert wildcard_match("*", "anything")
+    assert wildcard_match("sshd.service", "sshd.service")
+    assert !wildcard_match("sshd.service", "sshd.socket")
+    assert wildcard_match("*.service", "sshd.service")
+    assert !wildcard_match("*.service", "sshd.socket")
+    assert wildcard_match("alsa-*", "alsa-state.service")
+    assert wildcard_match("a*b*c", "aXXbYYc")
+    assert !wildcard_match("a*b*c", "aXXbYY")
+}
+
+test "policy_auth_for applies first match, actions, subjects and default" {
+    let policy = PolicyDoc {
+        admin_groups: ["wheel"],
+        default_auth: "admin",
+        elevation_ttl_secs: 900u64,
+        rules: [
+            PolicyRule { units: ["alsa-state.service"], actions: ["start", "stop"], auth: "none" },
+            PolicyRule { users: ["tructt"], units: ["cups.service"], auth: "none" },
+            PolicyRule { units: ["sshd.service"], auth: "deny" },
+            PolicyRule { groups: ["wheel"], units: ["*"], actions: ["start", "stop", "restart"], auth: "admin" },
+        ],
+    }
+    let user = Session {
+        token: "t", user: "bloodro", csrf: "c", admin: false, expires_ns: 0u64,
+        groups: ["users"], elevated_until_ns: 0u64, elevated_by: "",
+        totp_user: "", totp_stamp: "",
+    }
+    let admin = Session {
+        token: "t2", user: "tructt", csrf: "c", admin: true, expires_ns: 0u64,
+        groups: ["wheel", "kvm"], elevated_until_ns: 0u64, elevated_by: "",
+        totp_user: "", totp_stamp: "",
+    }
+    assert policy_auth_for(policy, user, "alsa-state.service", "start") == "none"
+    assert policy_auth_for(policy, user, "alsa-state.service", "stop") == "none"
+    assert policy_auth_for(policy, user, "alsa-state.service", "restart") == "admin"
+    assert policy_auth_for(policy, admin, "atd.service", "restart") == "admin"
+    assert policy_auth_for(policy, admin, "cups.service", "restart") == "none"
+    assert policy_auth_for(policy, user, "cups.service", "restart") == "admin"
+    assert policy_auth_for(policy, admin, "sshd.service", "restart") == "deny"
+}
+
+test "policy JSON decode fills defaults for omitted fields" {
+    let doc = std.json.decode<PolicyDoc>(r#"{"admin_groups":["wheel"],"rules":[{"units":["alsa-state.service"],"auth":"none"}]}"#)?
+    assert doc.default_auth == "admin"
+    assert doc.elevation_ttl_secs == 900u64
+    assert doc.rules.len() == 1u64
+    assert doc.rules[0].users.len() == 0u64
+    assert doc.rules[0].groups.len() == 0u64
+    assert doc.rules[0].actions.len() == 0u64
+    assert doc.rules[0].auth == "none"
+}
+
+test "json_escape escapes quotes, backslashes and controls" {
+    assert json_escape(r#"a"b"#) == r#"a\"b"#
+    assert json_escape(r#"a\b"#) == r#"a\\b"#
+    assert json_escape("a\nb") == r#"a\nb"#
+    assert json_escape("a\tb") == r#"a\tb"#
+    assert json_escape("plain text") == "plain text"
+}
+
+test "json_byte_array_text decodes a NUL-terminated ay" {
+    assert json_byte_array_text("{\"type\":\"ay\",\"data\":[47,100,101,118,47,115,100,98,49,0]}") == .Some("/dev/sdb1")
+    assert json_byte_array_text("{\"data\":[47,100,101,118,47,108,111,111,112,48,0]}") == .Some("/dev/loop0")
+    let empty: Option<str> = json_byte_array_text("{\"data\":[0]}")
+    assert empty is .None
+    let too_big: Option<str> = json_byte_array_text("{\"data\":[300]}")
+    assert too_big is .None
+}
+
+test "json_string_prop and json_u64_prop parse busctl properties" {
+    let raw = r#"{"Device":{"type":"ay","data":[47,100,101,118,47,115,100,98,49,0]},"IdType":{"type":"s","data":"ext4"},"Size":{"type":"t","data":134217728},"Offset":{"type":"t","data":1048576}}"#
+    assert json_string_prop(raw, "IdType") == .Some("ext4")
+    assert json_u64_prop(raw, "Size") == .Some(134217728u64)
+    assert json_u64_prop(raw, "Offset") == .Some(1048576u64)
+    assert json_u64_prop(raw, "Nope") is .None
+    assert json_string_prop(raw, "Nope") is .None
+}
+
+test "fstab_entries_from_raw parses UDisks2 configuration items" {
+    let raw = r#"{"type":"a(sa{sv})","data":[["fstab",{"fsname":{"type":"ay","data":[47,100,101,118,47,108,111,111,112,48,0]},"dir":{"type":"ay","data":[47,109,110,116,47,98,99,112,116,101,115,116,0]},"type":{"type":"ay","data":[101,120,116,52,0]},"opts":{"type":"ay","data":[100,101,102,97,117,108,116,115,44,110,111,97,116,105,109,101,0]},"freq":{"type":"i","data":0},"passno":{"type":"i","data":2}}]]}"#
+    let entries = fstab_entries_from_raw(raw)
+    assert entries.len() == 1u64
+    assert entries[0].fsname == "/dev/loop0"
+    assert entries[0].dir == "/mnt/bcptest"
+    assert entries[0].fstype == "ext4"
+    assert entries[0].opts == "defaults,noatime"
+    assert entries[0].freq == 0u64
+    assert entries[0].passno == 2u64
+    assert find_fstab_dir(entries, "/mnt/bcptest") == .Some(0u64)
+    assert find_fstab_dir(entries, "/mnt/other") is .None
+}
+
+test "fstab_item builds a GVariant byte-array item" {
+    assert ay_variant("ab") == "@ay [byte 97, byte 98, byte 0]"
+    let item = fstab_item(FstabEntry { fsname: "/dev/loop0", dir: "/mnt/data", fstype: "ext4", opts: "defaults", freq: 0u64, passno: 2u64 })
+    assert item.contains("@ay [byte 47, byte 100, byte 101, byte 118, byte 47, byte 108, byte 111, byte 111, byte 112, byte 48, byte 0]")
+    assert item.contains("\"passno\": <int32 2>")
+}
+
+test "fstab validation accepts safe mount points and rejects traversal" {
+    assert safe_fstab_dir("/mnt/data", false)
+    assert safe_fstab_dir("/srv/data-1", false)
+    assert !safe_fstab_dir("mnt/data", false)
+    assert !safe_fstab_dir("/mnt/../etc", false)
+    assert !safe_fstab_dir("/mnt/data all", false)
+    assert safe_fstab_dir("none", true)
+    assert safe_fstab_dir("swap", true)
+    assert !safe_fstab_dir("none", false)
+    assert safe_fstab_type("ext4")
+    assert safe_fstab_type("f2fs")
+    assert safe_fstab_type("ntfs-3g")
+    assert !safe_fstab_type("ext4;rm")
+    assert !safe_fstab_type("")
+}
+
+test "first_fit_partition aligns and avoids existing partitions" {
+    let parts: Vec<PartitionRange> = [PartitionRange { offset: 1048576u64, size: 16777216u64 }, PartitionRange { offset: 33554432u64, size: 16777216u64 }]
+    assert align_up_1mib(0u64) == 0u64
+    assert align_up_1mib(1u64) == 1048576u64
+    assert first_fit_partition([], 134217728u64, 1048576u64) == .Some(1048576u64)
+    assert first_fit_partition(parts, 134217728u64, 10485760u64) == .Some(17825792u64)
+    assert first_fit_partition(parts, 134217728u64, 20971520u64) == .Some(50331648u64)
+    assert first_fit_partition(parts, 52428800u64, 20971520u64) is .None
+}
+
+test "fs_parent returns the parent directory" {
+    assert fs_parent("/") == "/"
+    assert fs_parent("/foo") == "/"
+    assert fs_parent("/foo/bar") == "/foo"
+    assert fs_parent("/foo/bar/baz.txt") == "/foo/bar"
+    assert fs_parent("/tmp/dir/file") == "/tmp/dir"
+}
+
+test "safe_file_path and protected_file_path validate paths" {
+    assert safe_file_path("/")
+    assert safe_file_path("/home/tructt/notes.txt")
+    assert safe_file_path("/etc/my file.conf")
+    assert !safe_file_path("relative/path")
+    assert !safe_file_path("/home/../etc/passwd")
+    assert !safe_file_path("/home/./x")
+    assert !safe_file_path("/tmp/line\nbreak")
+    assert protected_file_path("/")
+    assert protected_file_path("/etc")
+    assert protected_file_path("/etc/bloodcp")
+    assert !protected_file_path("/etc/my file.conf")
+    assert !protected_file_path("/home/tructt")
+}
+
+test "url_decode_text and query_param decode query strings" {
+    assert url_decode_text("a%20b%2Fc") == "a b/c"
+    assert url_decode_text("a+b") == "a b"
+    assert url_decode_text("bad%2") == "bad%2"
+    assert query_param("path=%2Fhome%2Ftructt&x=1", "path") == .Some("/home/tructt")
+    assert query_param("x=1&path=%2F", "path") == .Some("/")
+    assert query_param("x=1", "path") is .None
+    assert query_param("", "path") is .None
+}
+
+test "detect_image_mime recognizes common image signatures" {
+    assert detect_image_mime([137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8]) == "image/png"
+    assert detect_image_mime([0u8, 0u8, 1u8, 0u8, 1u8]) == "image/x-icon"
+    assert detect_image_mime([255u8, 216u8, 255u8, 224u8]) == "image/jpeg"
+    assert detect_image_mime([60u8, 115u8, 118u8, 103u8]) == "image/svg+xml"
+    assert detect_image_mime([1u8, 2u8, 3u8]) == ""
+}
+
+test "firewall validation helpers accept ports and rich rules" {
+    assert safe_firewall_port("8080/tcp")
+    assert safe_firewall_port("8000-8100/udp")
+    assert !safe_firewall_port("0/tcp")
+    assert !safe_firewall_port("8100-8000/tcp")
+    assert !safe_firewall_port("80/http")
+    assert safe_firewall_zone("public")
+    assert safe_firewall_zone("libvirt-routed")
+    assert !safe_firewall_zone("-public")
+    assert safe_firewall_rule("rule family=\"ipv4\" source address=\"203.0.113.0/24\" accept")
+    assert !safe_firewall_rule("")
+    assert !safe_firewall_rule("bad\nrule")
+}
+
+test "parse_firewall_zones parses zone blocks and rich rules" {
+    let raw = r#"public (default, active)
+  target: default
+  interfaces: enp1s0
+  sources:
+  services: ssh cockpit
+  ports: 9091/tcp 9443/tcp
+  protocols: icmp
+  rich rules:
+    rule family="ipv4" source address="203.0.113.0/24" accept
+
+work
+  target: default
+  services: ssh
+  rich rules:
+"#
+    let zones = parse_firewall_zones(raw)
+    assert zones.len() == 2u64
+    assert zones[0].name == "public"
+    assert zones[0].active
+    assert zones[0].is_default
+    assert zones[0].target == "default"
+    assert zones[0].interfaces.len() == 1u64
+    assert zones[0].services.len() == 2u64
+    assert zones[0].ports[0] == "9091/tcp"
+    assert zones[0].rich_rules.len() == 1u64
+    assert zones[0].rich_rules[0].contains("203.0.113.0/24")
+    assert zones[1].name == "work"
+    assert !zones[1].active
+    assert !zones[1].is_default
+    assert zones[1].services.len() == 1u64
+}
+
+test "container validation helpers accept image refs and port specs" {
+    assert safe_container_image("localhost/bcptest:latest")
+    assert safe_container_image("quay.io/libpod/alpine@sha256:abcd1234")
+    assert !safe_container_image("-rm")
+    assert !safe_container_image("image with space")
+    assert safe_container_ports("8080:80,8443:443/tcp")
+    assert !safe_container_ports("-p")
+    assert !safe_container_ports("80:80;touch /tmp/x")
+}
+
+test "safe_vm_name validates libvirt domain names" {
+    assert safe_vm_name("web-01")
+    assert safe_vm_name("A1.b_c-d")
+    assert safe_vm_name("x")
+    assert !safe_vm_name("")
+    assert !safe_vm_name(".hidden")
+    assert !safe_vm_name("-bad")
+    assert !safe_vm_name("bad name")
+    assert !safe_vm_name("bad/name")
+    assert !safe_vm_name("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    assert safe_vm_name("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+}
+
+test "valid_ipv4 and parse_bool_text helpers" {
+    assert valid_ipv4("127.0.0.1")
+    assert valid_ipv4("0.0.0.0")
+    assert valid_ipv4("192.168.80.160")
+    assert valid_ipv4("255.255.255.255")
+    assert !valid_ipv4("")
+    assert !valid_ipv4("256.1.1.1")
+    assert !valid_ipv4("1.2.3")
+    assert !valid_ipv4("1.2.3.4.5")
+    assert !valid_ipv4("1.2.3.x")
+    assert !valid_ipv4("1.2.3.4/24")
+    assert parse_bool_text("1")
+    assert parse_bool_text("true")
+    assert parse_bool_text("yes")
+    assert parse_bool_text("on")
+    assert !parse_bool_text("0")
+    assert !parse_bool_text("off")
+    assert !parse_bool_text("")
+}
+
+test "valid_usb_id accepts 0x-prefixed 16-bit hex IDs" {
+    assert valid_usb_id("0x1234")
+    assert valid_usb_id("0xABCD")
+    assert valid_usb_id("0xabcd")
+    assert !valid_usb_id("1234")
+    assert !valid_usb_id("0x123")
+    assert !valid_usb_id("0x12345")
+    assert !valid_usb_id("0x12zz")
+    assert !valid_usb_id("")
+}
+
+test "LVM and port helper validation" {
+    assert safe_lvm_name("root")
+    assert safe_lvm_name("data-01+old.home")
+    assert !safe_lvm_name("")
+    assert !safe_lvm_name("-bad")
+    assert !safe_lvm_name("bad/name")
+    assert !safe_lvm_name("bad name")
+    assert udisks_lvm_object_path("/org/freedesktop/UDisks2/lvm/almalinux")
+    assert udisks_lvm_object_path("/org/freedesktop/UDisks2/lvm/almalinux/root")
+    assert !udisks_lvm_object_path("/org/freedesktop/UDisks2/lvm/")
+    assert !udisks_lvm_object_path("/org/freedesktop/UDisks2/lvm/vg/lv/extra")
+    assert !udisks_lvm_object_path("/org/freedesktop/UDisks2/block_devices/vda")
+    let tree = "├─ /org/freedesktop/UDisks2/lvm\n│ └─ /org/freedesktop/UDisks2/lvm/almalinux\n│   ├─ /org/freedesktop/UDisks2/lvm/almalinux/root\n│   └─ /org/freedesktop/UDisks2/lvm/almalinux/home\n"
+    let paths = extract_lvm_paths(tree)
+    assert paths.len() == 3u64
+    assert paths[0] == "/org/freedesktop/UDisks2/lvm/almalinux"
+    assert paths[1] == "/org/freedesktop/UDisks2/lvm/almalinux/root"
+    assert paths[2] == "/org/freedesktop/UDisks2/lvm/almalinux/home"
+    assert valid_ifname_list("")
+    assert valid_ifname_list("enp1s0")
+    assert valid_ifname_list("enp1s0,veth0")
+    assert !valid_ifname_list("enp1s0,enp1s0")
+    assert !valid_ifname_list("bad name")
+    assert !valid_ifname_list("-bad")
+    assert !valid_ifname_list("this-ifname-is-way-too-long")
+    assert json_bool_prop("{\"Active\":{\"type\":\"b\",\"data\":true}}", "Active")
+    assert !json_bool_prop("{\"Active\":{\"type\":\"b\",\"data\":false}}", "Active")
+}
+
+test "safe_unit_gvariant accepts normal unit names and rejects GVariant metacharacters" {
+    assert safe_unit_gvariant("sshd.service")
+    assert safe_unit_gvariant("getty@tty1.service")
+    assert !safe_unit_gvariant("")
+    assert !safe_unit_gvariant("bad unit.service")
+    assert !safe_unit_gvariant("bad'unit.service")
+    assert !safe_unit_gvariant("bad\"unit.service")
+    assert !safe_unit_gvariant("bad[unit].service")
+    assert !safe_unit_gvariant("bad\\unit.service")
+}
+
+test "image search query and registry validation" {
+    assert safe_image_search_query("alpine")
+    assert safe_image_search_query("library/nginx")
+    assert safe_image_search_query("ubi9/ubi-minimal")
+    assert safe_image_search_query("alpine:3.20")
+    assert !safe_image_search_query("")
+    assert !safe_image_search_query("-alpine")
+    assert !safe_image_search_query("bad query")
+    assert !safe_image_search_query("bad;cmd")
+    assert !safe_image_search_query("bad\nline")
+    assert safe_image_registry("docker.io")
+    assert safe_image_registry("registry.redhat.io")
+    assert safe_image_registry("registry.access.redhat.com")
+    assert !safe_image_registry("quay.io")
+    assert !safe_image_registry("")
+}
+
+test "share helper validation" {
+    assert safe_share_name("public")
+    assert safe_share_name("Team.Share-1")
+    assert !safe_share_name("")
+    assert !safe_share_name("-bad")
+    assert !safe_share_name("bad name")
+    assert !safe_share_name("bad/slash")
+    assert safe_share_user("tructt")
+    assert safe_share_user("alice_1")
+    assert !safe_share_user("-root")
+    assert !safe_share_user("bad user")
+    assert safe_share_mode("ro")
+    assert safe_share_mode("rw")
+    assert !safe_share_mode("other")
+    assert safe_share_comment("Finance share")
+    assert safe_share_comment("")
+    assert !safe_share_comment("bad\nline")
+    assert safe_nfs_path("/srv/nfs")
+    assert !safe_nfs_path("/")
+    assert !safe_nfs_path("/srv/nfs/")
+    assert !safe_nfs_path("/srv/nfs share")
+    assert !safe_nfs_path("/srv/nfs(file)")
+    assert safe_share_clients("*")
+    assert safe_share_clients("192.168.80.0/24")
+    assert safe_share_clients("2001:db8::/64")
+    assert !safe_share_clients("")
+    assert !safe_share_clients("192.168.80.0/24 extra")
+    assert safe_share_password("secret1")
+    assert !safe_share_password("abc")
+    assert !safe_share_password("bad\npass")
+    assert safe_share_size("1024")
+    assert !safe_share_size("0")
+    assert !safe_share_size("102401")
+    assert !safe_share_size("10G")
+    assert safe_share_device("/dev/vdb")
+    assert !safe_share_device("/dev")
+    assert !safe_share_device("/etc/passwd")
+    assert safe_iscsi_iqn("iqn.2026-12.local.bloodcp:disk1")
+    assert !safe_iscsi_iqn("not-an-iqn")
+    assert !safe_iscsi_iqn("iqn.2026-12.local.bloodcp")
+}
+
+test "system user, group, PAM and TOTP validation" {
+    assert safe_linux_user("tructt")
+    assert safe_linux_user("alice_1")
+    assert safe_linux_user("dev-user")
+    assert !safe_linux_user("")
+    assert !safe_linux_user("root!")
+    assert !safe_linux_user("BadName")
+    assert !safe_linux_user("-bad")
+    assert safe_linux_group("wheel")
+    assert safe_linux_group("project_team-1")
+    assert !safe_linux_group("BadGroup")
+    assert safe_share_csv("tructt,alice", 4u64, false)
+    assert !safe_share_csv("tructt,,alice", 4u64, false)
+    assert !safe_share_csv("a,b,c,d,e", 4u64, false)
+    assert safe_share_csv("wheel,users", 4u64, true)
+    assert !safe_share_csv("wheel,Bad", 4u64, true)
+    assert safe_user_real_name("Alma Linux")
+    assert !safe_user_real_name("bad:name")
+    assert !safe_user_real_name("bad\nname")
+    assert safe_pam_number("12", 8u64, 64u64)
+    assert !safe_pam_number("7", 8u64, 64u64)
+    assert !safe_pam_number("64x", 8u64, 64u64)
+    assert safe_totp_code("123456")
+    assert !safe_totp_code("12345")
+    assert !safe_totp_code("abcdef")
+}
+
+test "session TOTP reuse is scoped to account and current secret" {
+    let session = Session {
+        token: "t", user: "tructt", csrf: "c", admin: true, expires_ns: 0u64,
+        groups: ["wheel"], elevated_until_ns: 0u64, elevated_by: "",
+        totp_user: "tructt", totp_stamp: "abc123",
+    }
+    assert totp_session_ok(session, "tructt", "abc123")
+    assert !totp_session_ok(session, "other", "abc123")
+    assert !totp_session_ok(session, "tructt", "def456")
+    assert !totp_session_ok(session, "tructt", "")
+    let plain = Session {
+        token: "t2", user: "tructt", csrf: "c", admin: true, expires_ns: 0u64,
+        groups: ["wheel"], elevated_until_ns: 0u64, elevated_by: "",
+        totp_user: "", totp_stamp: "",
+    }
+    assert !totp_session_ok(plain, "tructt", "abc123")
+}
+
+test "sandbox helper validation" {
+    assert safe_sandbox_name("demo")
+    assert safe_sandbox_name("web-01.sandbox")
+    assert !safe_sandbox_name("")
+    assert !safe_sandbox_name("-bad")
+    assert !safe_sandbox_name("bad name")
+    assert safe_sandbox_path("/var/lib/bloodcp/sandbox/images/vmlinuz")
+    assert safe_sandbox_path("/boot/vmlinuz-6.12.0")
+    assert !safe_sandbox_path("relative/path")
+    assert !safe_sandbox_path("/bad\npath")
+    assert safe_sandbox_cmdline("console=ttyS0 root=/dev/vda rw ds=nocloud")
+    assert !safe_sandbox_cmdline("")
+    assert !safe_sandbox_cmdline("bad\tcmdline")
+    assert safe_sandbox_ifname("tap0")
+    assert safe_sandbox_ifname("bcp-tap0")
+    assert !safe_sandbox_ifname("")
+    assert !safe_sandbox_ifname("-tap0")
+    assert !safe_sandbox_ifname("bad/iface")
+    assert safe_sandbox_template("cirros")
+    assert safe_sandbox_template("openwrt")
+    assert safe_sandbox_template("alpine")
+    assert safe_sandbox_template("debian")
+    assert safe_sandbox_template("fedora")
+    assert safe_sandbox_template("cirros-0.6.2")
+    assert safe_sandbox_template("openwrt-24.10.0")
+    assert !safe_sandbox_template("")
+    assert !safe_sandbox_template("-bad")
+    assert !safe_sandbox_template("bad/template")
+    assert !safe_sandbox_template("bad template")
+}
+
+test "backup validation" {
+    assert safe_backup_name("Daily backups")
+    assert safe_backup_name("nightly_1")
+    assert !safe_backup_name("")
+    assert !safe_backup_name("-bad")
+    assert !safe_backup_name("bad/name")
+    assert safe_backup_id("daily-backups")
+    assert !safe_backup_id("Bad")
+    assert !safe_backup_id("bad/id")
+    assert safe_backup_tag("")
+    assert safe_backup_tag("pre-upgrade.1")
+    assert !safe_backup_tag("bad tag")
+    assert safe_backup_snapshot("d6184c85")
+    assert safe_backup_snapshot("D6184C85")
+    assert !safe_backup_snapshot("xyz")
+    assert safe_backup_path_list("/home/user\n/etc")
+    assert !safe_backup_path_list("")
+    assert !safe_backup_path_list("/")
+    assert !safe_backup_path_list("relative/path")
+    assert safe_backup_include("")
+    assert safe_backup_include("/home/user")
+    assert !safe_backup_include("/home/../etc")
+    assert !safe_backup_include("relative")
+    assert safe_printable_ascii("s3.example.com", 64u64, false)
+    assert !safe_printable_ascii("bad space", 64u64, false)
+    assert safe_backup_pattern("*.tmp")
+    assert safe_backup_pattern("/home/user/**/.cache")
+    assert !safe_backup_pattern("")
+    assert safe_backup_excludes("*.tmp\n**/.cache")
+    assert safe_backup_excludes("")
+    assert !safe_backup_excludes("bad\tpattern")
+    assert safe_backup_marker(".nobackup")
+    assert !safe_backup_marker("bad/name")
+    assert safe_backup_schedule_time("02:30")
+    assert safe_backup_schedule_time("23:59")
+    assert !safe_backup_schedule_time("24:00")
+    assert !safe_backup_schedule_time("2:30")
+}
+
+test "MDRAID device minimum requirements" {
+    assert mdraid_min_devices("raid0") == 2u64
+    assert mdraid_min_devices("raid1") == 2u64
+    assert mdraid_min_devices("raid5") == 3u64
+    assert mdraid_min_devices("raid6") == 4u64
+    assert mdraid_min_devices("raid10") == 4u64
+    assert mdraid_min_devices("linear") == 0u64
+    assert mdraid_min_devices("") == 0u64
+}
+
+test "report and notification validation" {
+    assert safe_report_id("20261229-143809-1e16")
+    assert !safe_report_id("Bad/Id")
+    assert !safe_report_id("")
+    assert safe_report_schedule_kind("manual")
+    assert safe_report_schedule_kind("interval")
+    assert safe_report_schedule_kind("daily")
+    assert !safe_report_schedule_kind("weekly")
+    assert safe_report_schedule_unit("minutes")
+    assert safe_report_schedule_unit("hours")
+    assert safe_report_schedule_unit("days")
+    assert !safe_report_schedule_unit("weeks")
+    assert safe_report_interval("15", "minutes")
+    assert safe_report_interval("720", "hours")
+    assert !safe_report_interval("1441", "minutes")
+    assert !safe_report_interval("0", "days")
+    assert safe_report_recipients("admin@example.com, ops@example.com")
+    assert safe_report_recipients("admin@example.com\nops@example.com")
+    assert safe_report_recipients("admin@example.com\tops@example.com")
+    assert !safe_report_recipients("bad?addr@example.com")
+    assert !safe_report_recipients("bad<name@example.com>")
+    assert safe_report_secret("p@ssw0rd with spaces", 4096u64)
+    assert !safe_report_secret("bad\npass", 4096u64)
+    assert !safe_report_secret("", 4096u64)
+    assert safe_report_url("https://login.microsoftonline.com/common/oauth2/v2.0/token")
+    assert !safe_report_url("http://example.com/token with space")
+    assert !safe_report_url("ftp://example.com/token")
+    assert safe_report_printable("BloodCP Alerts", 64u64, true)
+    assert !safe_report_printable("bad\tprefix", 64u64, true)
+    assert safe_printable_ascii("smtp.office365.com", 253u64, false)
+}

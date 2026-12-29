@@ -1,0 +1,199 @@
+module bloodcp 1.0;
+
+require {
+    role system_r;
+    type NetworkManager_t;
+    type accountsd_t;
+    type alsa_unit_file_t;
+    type bin_t;
+    type binfmt_misc_fs_t;
+    type bpf_t;
+    type container_var_lib_t;
+    type cgroup_t;
+    type configfs_t;
+    type container_ro_file_t;
+    type crond_unit_file_t;
+    type devicekit_disk_t;
+    type dosfs_t;
+    type fs_t;
+    type fusefs_t;
+    type http_port_t;
+    type hugetlbfs_t;
+    type ifconfig_var_run_t;
+    type init_t;
+    type init_var_run_t;
+    type iptables_t;
+    type journalctl_exec_t;
+    type kernel_t;
+    type nfsd_fs_t;
+    type nfsd_unit_file_t;
+    type node_t;
+    type nsfs_t;
+    type passwd_file_t;
+    type proc_t;
+    type pstore_t;
+    type samba_unit_file_t;
+    type smtp_port_t;
+    type syslogd_var_run_t;
+    type systemd_unit_file_t;
+    type system_dbusd_t;
+    type system_dbusd_var_run_t;
+    type systemd_logind_t;
+    type systemd_machined_t;
+    type systemd_systemctl_exec_t;
+    type systemd_userdbd_runtime_t;
+    type systemd_userdbd_t;
+    type sysctl_fs_t;
+    type tmpfs_t;
+    type tracefs_t;
+    type unconfined_service_t;
+    type user_tmp_t;
+    type var_log_t;
+    type unlabeled_t;
+    type var_run_t;
+    type virtd_t;
+    attribute domain;
+    attribute file_type;
+    class capability { dac_override dac_read_search };
+    class dbus { send_msg };
+    class dir { add_name getattr open read remove_name search write };
+    class file { append create entrypoint execute execute_no_trans getattr map open read rename unlink write };
+    class fifo_file { write };
+    class filesystem { getattr };
+    class lnk_file { read };
+    class process { setpgid setsched transition };
+    class service { start stop };
+    class sock_file { getattr write };
+    class system { status };
+    class tcp_socket { accept bind connect create getattr ioctl listen name_bind name_connect node_bind read setopt shutdown write };
+    class unix_stream_socket { connectto };
+}
+
+type bloodcp_t;
+type bloodcp_exec_t;
+type bloodcp_helper_exec_t;
+type bloodcp_var_lib_t;
+typeattribute bloodcp_t domain;
+role system_r types bloodcp_t;
+typeattribute bloodcp_exec_t file_type;
+typeattribute bloodcp_helper_exec_t file_type;
+typeattribute bloodcp_var_lib_t file_type;
+
+# systemd transitions /usr/local/bin/bloodcp-web into bloodcp_t.
+type_transition init_t bloodcp_exec_t:process bloodcp_t;
+
+# The PAM auth helper and the PTY helper (which runs an interactive login
+# shell) keep their previous unconfined_service_t context.
+type_transition bloodcp_t bloodcp_helper_exec_t:process unconfined_service_t;
+
+# Access observed while exercising the API (audit2allow) plus TCP listener on
+# 9091 (http_port_t). The helpers shell out to busctl, gdbus, systemctl,
+# journalctl, id and df, so the rules below cover those D-Bus calls and reads.
+# df stats mounted unlabeled removable filesystems (reported with getattr only).
+allow bloodcp_t unlabeled_t:dir getattr;
+# AccountsService inspects the caller process when authorizing SetLocked.
+allow accountsd_t bloodcp_t:dir search;
+allow accountsd_t bloodcp_t:file { getattr open read };
+allow bloodcp_t NetworkManager_t:dbus send_msg;
+allow bloodcp_t accountsd_t:dbus send_msg;
+allow bloodcp_t alsa_unit_file_t:service { start stop };
+allow bloodcp_t bin_t:file { execute execute_no_trans map };
+allow bloodcp_t bloodcp_exec_t:file { entrypoint getattr open read execute map };
+allow bloodcp_t bloodcp_helper_exec_t:file { execute open read };
+# Persistent BloodCP settings and uploaded branding images live here.
+allow bloodcp_t bloodcp_var_lib_t:dir { add_name getattr open read remove_name search write };
+allow bloodcp_t bloodcp_var_lib_t:file { create getattr open read rename unlink write };
+allow bloodcp_t binfmt_misc_fs_t:dir getattr;
+allow bloodcp_t binfmt_misc_fs_t:filesystem getattr;
+allow bloodcp_t bpf_t:dir getattr;
+allow bloodcp_t bpf_t:filesystem getattr;
+allow bloodcp_t cgroup_t:dir getattr;
+allow bloodcp_t cgroup_t:filesystem getattr;
+allow bloodcp_t configfs_t:dir getattr;
+allow bloodcp_t configfs_t:filesystem getattr;
+allow bloodcp_t container_var_lib_t:dir search;
+# df (run by bloodcp-web for mount stats) encounters Podman overlay and
+# network-namespace mounts; allow only getattr on those mount metadata.
+allow bloodcp_t container_ro_file_t:dir getattr;
+allow bloodcp_t nsfs_t:file getattr;
+allow bloodcp_t nsfs_t:filesystem getattr;
+allow bloodcp_t crond_unit_file_t:service { start stop };
+allow bloodcp_t nfsd_unit_file_t:service { start stop };
+allow bloodcp_t samba_unit_file_t:service { start stop };
+allow bloodcp_t systemd_unit_file_t:service { start stop };
+# df queries the nfsd pseudo filesystem after nfs-server starts.
+allow bloodcp_t nfsd_fs_t:dir getattr;
+allow bloodcp_t nfsd_fs_t:filesystem getattr;
+allow bloodcp_t devicekit_disk_t:dbus send_msg;
+allow bloodcp_t dosfs_t:dir getattr;
+allow bloodcp_t dosfs_t:filesystem getattr;
+allow bloodcp_t fs_t:filesystem getattr;
+allow bloodcp_t fusefs_t:dir getattr;
+allow bloodcp_t fusefs_t:filesystem getattr;
+allow bloodcp_t http_port_t:tcp_socket name_bind;
+allow bloodcp_t hugetlbfs_t:dir getattr;
+allow bloodcp_t hugetlbfs_t:filesystem getattr;
+allow bloodcp_t ifconfig_var_run_t:dir search;
+allow bloodcp_t init_t:dbus send_msg;
+allow bloodcp_t init_t:dir search;
+allow bloodcp_t init_t:file read;
+allow bloodcp_t init_t:lnk_file read;
+allow bloodcp_t init_t:system status;
+allow bloodcp_t init_t:unix_stream_socket connectto;
+allow bloodcp_t init_var_run_t:dir { getattr open read search };
+allow bloodcp_t init_var_run_t:sock_file write;
+# Podman network setup runs nft (iptables_t) with inherited helper stdio pipes.
+allow iptables_t bloodcp_t:fifo_file write;
+allow bloodcp_t journalctl_exec_t:file { execute execute_no_trans map open read };
+allow bloodcp_t kernel_t:unix_stream_socket connectto;
+allow bloodcp_t node_t:tcp_socket node_bind;
+allow bloodcp_t passwd_file_t:file { getattr open read };
+allow bloodcp_t proc_t:file { getattr open read };
+allow bloodcp_t pstore_t:dir getattr;
+allow bloodcp_t pstore_t:filesystem getattr;
+allow bloodcp_t self:capability { dac_override dac_read_search };
+allow bloodcp_t self:process { setpgid setsched };
+# nmcli (executed by bloodcp-web for connection listings) calls sched_setattr
+# on itself via syscall 314; allow that on the confined process only.
+allow bloodcp_t self:tcp_socket { accept bind create listen setopt read write shutdown getattr ioctl };
+allow bloodcp_t self:tcp_socket { accept bind create listen setopt };
+# Report & Notification helper (unconfined_service_t, like all BloodCP helpers)
+# sends email over outbound SMTP: standard snoop ports 25/465/587 are labeled
+# smtp_port_t, and custom SMTP ports use the unconfined base policy. These
+# explicit allows document and keep mail delivery working with Enforcing.
+allow unconfined_service_t smtp_port_t:tcp_socket name_connect;
+allow unconfined_service_t self:tcp_socket { connect create getattr read setopt shutdown write };
+allow bloodcp_t sysctl_fs_t:dir search;
+allow bloodcp_t syslogd_var_run_t:dir { getattr open read search };
+allow bloodcp_t syslogd_var_run_t:file map;
+allow bloodcp_t syslogd_var_run_t:file { getattr open read };
+allow bloodcp_t system_dbusd_t:dbus send_msg;
+allow bloodcp_t system_dbusd_t:unix_stream_socket connectto;
+allow bloodcp_t system_dbusd_var_run_t:dir search;
+allow bloodcp_t system_dbusd_var_run_t:sock_file write;
+allow bloodcp_t systemd_logind_t:dbus send_msg;
+allow bloodcp_t systemd_machined_t:unix_stream_socket connectto;
+allow bloodcp_t systemd_systemctl_exec_t:file { execute execute_no_trans map open read };
+allow bloodcp_t systemd_userdbd_runtime_t:dir { getattr open read search };
+allow bloodcp_t systemd_userdbd_runtime_t:lnk_file read;
+allow bloodcp_t systemd_userdbd_runtime_t:sock_file write;
+allow bloodcp_t systemd_userdbd_t:unix_stream_socket connectto;
+allow bloodcp_t tmpfs_t:filesystem getattr;
+allow bloodcp_t tracefs_t:dir getattr;
+allow bloodcp_t tracefs_t:filesystem getattr;
+allow bloodcp_t unconfined_service_t:process transition;
+allow bloodcp_t unconfined_service_t:unix_stream_socket connectto;
+allow bloodcp_t user_tmp_t:dir search;
+# Opening the append-only audit log with O_CREAT also checks dir write.
+allow bloodcp_t var_log_t:dir { add_name read search write };
+allow bloodcp_t var_log_t:file { append create getattr map open read write };
+allow bloodcp_t var_run_t:sock_file { getattr write };
+allow init_t bloodcp_exec_t:file { getattr open read execute map };
+allow init_t bloodcp_t:process transition;
+allow unconfined_service_t bloodcp_helper_exec_t:file { getattr open read execute map entrypoint };
+
+# libvirt (virtd_t on EL9; modular virtqemud_t on EL10 is handled by the
+# optional bloodcp_virt module) reads /proc/<pid>/stat for the
+# unconfined_service_t bloodcp helper when it connects to libvirt.
+allow virtd_t unconfined_service_t:dir search;
+allow virtd_t unconfined_service_t:file { getattr open read };

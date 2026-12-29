@@ -1,0 +1,113 @@
+/// Pure parsing and formatting tests for BloodCP. These run without a
+/// filesystem, process table or display: `blood test`.
+namespace bloodcp
+
+test "split_ws drops empty fields" {
+    let parts = split_ws("  one   two\tthree ")
+    assert parts.len() == 3u64
+    assert parts[0] == "one"
+    assert parts[1] == "two"
+    assert parts[2] == "three"
+}
+
+test "first_u64 reads the first decimal run" {
+    assert first_u64("MemTotal:       7795112 kB") == 7795112u64
+    assert first_u64("no digits") == 0u64
+    assert first_u64("21%") == 21u64
+}
+
+test "parse_meminfo picks total and available" {
+    let m = parse_meminfo("MemTotal:        7795112 kB\nMemFree:         4917172 kB\nMemAvailable:    6644632 kB\nSwapTotal:       2097152 kB\nSwapFree:        2097152 kB\n")
+    assert m.total_kb == 7795112u64
+    assert m.available_kb == 6644632u64
+    assert m.swap_total_kb == 2097152u64
+    assert m.swap_free_kb == 2097152u64
+    assert mem_used_kb(m) == 1150480u64
+    assert pct_int(mem_ratio(m)) == 15u64
+}
+
+test "parse_loadavg reads the three averages and keeps their label" {
+    let l = parse_loadavg("0.52 0.58 0.59 1/123 4567\n")
+    assert l.l1 > 0.51 && l.l1 < 0.53
+    assert l.l5 > 0.57 && l.l5 < 0.59
+    assert l.label == "0.52 / 0.58 / 0.59"
+}
+
+test "parse_cpu_stat sums the first eight fields" {
+    let c = parse_cpu_stat("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 50 0 25 400 25 0 0 0 0 0\n")
+    assert c.total == 1000u64
+    assert c.idle == 850u64
+}
+
+test "cpu_usage compares two samples" {
+    let a = CpuStat { total: 1000u64, idle: 850u64 }
+    let b = parse_cpu_stat("cpu  200 0 100 1600 100 0 0 0 0 0\n")
+    assert b.total == 2000u64
+    assert b.idle == 1700u64
+    assert pct_int(cpu_usage(a, b)) == 15u64
+    assert cpu_usage(a, a) == 0.0
+}
+
+test "parse_os_pretty strips quotes from PRETTY_NAME" {
+    let os = parse_os_pretty("NAME=\"AlmaLinux\"\nPRETTY_NAME=\"AlmaLinux 10.3 (Mauve Lion)\"\n")
+    assert os == "AlmaLinux 10.3 (Mauve Lion)"
+    assert parse_os_pretty("NAME=Nothing\n") == ""
+}
+
+test "parse_df skips the header and reads size, used and percent" {
+    let rows = parse_df("Mounted on   1B-blocks       Used Use%\n/          40038825984 8085655552  21%\n/boot       2080374784  625123328  31%\n")
+    assert rows.len() == 2u64
+    assert rows[0].target == "/"
+    assert rows[0].size == 40038825984u64
+    assert rows[0].used == 8085655552u64
+    assert rows[0].pct == 21u64
+    assert rows[1].target == "/boot"
+}
+
+test "parse_services keeps loaded rows and drops not-found units" {
+    let text = "accounts-daemon.service loaded active running Accounts Service\napparmor.service not-found inactive dead apparmor.service\nsshd.service loaded failed failed OpenSSH server daemon\n"
+    let rows = parse_services(text)
+    assert rows.len() == 2u64
+    assert rows[0].unit == "accounts-daemon.service"
+    assert rows[0].active == "active"
+    assert rows[1].active == "failed"
+    assert rows[1].desc == "OpenSSH server daemon"
+    assert count_active(rows.view_of()) == 1u64
+    assert count_failed(rows.view_of()) == 1u64
+}
+
+test "parse_svc_line strips the systemctl failure marker" {
+    if parse_svc_line("● sshd.service loaded failed failed OpenSSH server") is .Some(row) {
+        assert row.unit == "sshd.service"
+        assert row.active == "failed"
+    } else { assert false }
+    assert clean_unit("●foo.service") == "foo.service"
+    assert clean_unit("*bar.service") == "bar.service"
+    assert parse_svc_line("   ") is .None
+}
+
+test "numeric helpers clamp and round percentages" {
+    assert pct_int(0.0) == 0u64
+    assert pct_int(0.64) == 64u64
+    assert pct_int(1.0) == 100u64
+    assert pct_int(9.0) == 100u64
+}
+
+test "first_error_line returns the first non-empty line" {
+    assert first_error_line("\n   \n  Error executing command as another user  \nmore\n") == "Error executing command as another user"
+    assert first_error_line("") == ""
+}
+
+test "parse_cpu_model finds the first model name" {
+    let info = "processor\t: 0\nvendor_id\t: GenuineIntel\nmodel name\t: Test CPU @ 2.00GHz\n\nprocessor\t: 1\nmodel name\t: Other CPU\n"
+    assert parse_cpu_model(info) == "Test CPU @ 2.00GHz"
+    assert parse_cpu_model("vendor_id : x\n") == ""
+}
+
+test "unit_file_state finds the state column" {
+    let listing = "sshd.service enabled enabled\nalma-state.service static -\nnope.service disabled disabled\n"
+    assert unit_file_state(listing, "sshd.service") == "enabled"
+    assert unit_file_state(listing, "alma-state.service") == "static"
+    assert unit_file_state(listing, "nope.service") == "disabled"
+    assert unit_file_state(listing, "missing.service") == "unknown"
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=BloodCP Virtual Machines console gateway (noVNC assets + websockify token proxy)
+After=network.target libvirt.socket virtqemud.socket
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/usr/local/share/websockify
+ExecStart=/usr/bin/python3 -m websockify --web /usr/local/share/bloodcp-vm/novnc --token-plugin TokenFile --token-source /run/bloodcp-vm/tokens 127.0.0.1:6081
+RuntimeDirectory=bloodcp-vm
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
