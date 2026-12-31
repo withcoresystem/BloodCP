@@ -413,6 +413,22 @@ struct ApiSettings {
 }
 
 @derive(std.Json)
+struct UiPrefEntry {
+    user: str = ""
+    ui_mode: str = "desktop"
+}
+
+@derive(std.Json)
+struct ApiUiPref {
+    ui_mode: str
+}
+
+@derive(std.Json)
+struct ApiUiPrefRequest {
+    ui_mode: str = ""
+}
+
+@derive(std.Json)
 struct ApiUploadStartRequest {
     path: str
     size: u64
@@ -1709,6 +1725,65 @@ fn save_settings(s: AppSettings) -> bool needs { std.sys.Fs, std.sys.Env } {
     wrote
 }
 
+fn ui_prefs_file() -> str needs { std.sys.Env } {
+    env_or("BLOODCP_UI_PREFS", "/var/lib/bloodcp/ui-prefs.json")
+}
+
+pub fn ui_mode_valid(mode: str) -> bool {
+    mode == "classic" || mode == "desktop"
+}
+
+fn load_ui_prefs() -> Vec<UiPrefEntry> needs { std.sys.Fs, std.sys.Env } {
+    let path = ui_prefs_file()
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return [],
+        std.Malformed { .. } => return [],
+    }
+    let prefs = try { std.json.decode<Vec<UiPrefEntry>>(text)? } catch {
+        std.json.Bad { .. } => return [],
+    }
+    let out: Vec<UiPrefEntry> = []
+    for i in 0..prefs.len() {
+        if prefs[i].user.is_empty() || !ui_mode_valid(prefs[i].ui_mode) { continue }
+        out.push(UiPrefEntry { user: prefs[i].user.clone(), ui_mode: prefs[i].ui_mode.clone() })
+    }
+    out
+}
+
+fn load_ui_mode(user: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let prefs = load_ui_prefs()
+    for i in 0..prefs.len() {
+        if prefs[i].user == user && ui_mode_valid(prefs[i].ui_mode) {
+            return prefs[i].ui_mode.clone()
+        }
+    }
+    "desktop"
+}
+
+fn save_ui_mode(user: str, mode: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    if user.is_empty() || !ui_mode_valid(mode) { return false }
+    let prefs = load_ui_prefs()
+    let next: Vec<UiPrefEntry> = []
+    let found: bool = false
+    for i in 0..prefs.len() {
+        if prefs[i].user == user {
+            next.push(UiPrefEntry { user: user.clone(), ui_mode: mode.clone() })
+            found = true
+        } else {
+            next.push(UiPrefEntry { user: prefs[i].user.clone(), ui_mode: prefs[i].ui_mode.clone() })
+        }
+    }
+    if !found {
+        next.push(UiPrefEntry { user: user.clone(), ui_mode: mode.clone() })
+    }
+    let path = ui_prefs_file()
+    let dir = fs_parent(path)
+    let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
+    let encoded = std.json.encode<Vec<UiPrefEntry>>(next)
+    let raw = std.bytes.of_str(encoded)
+    try { std.sys.Fs.write_atomic(path, raw.view_of())?; true } catch { std.sys.IoError { .. } => false }
+}
+
 fn branding_file(kind: str) -> str needs { std.sys.Env } {
     if kind == "favicon" {
         "${branding_dir()}/favicon"
@@ -1777,6 +1852,32 @@ fn api_settings(session: Session) -> http.Response needs { std.sys.Fs, std.sys.E
     }
     let s = load_settings()
     http.Response.json(200, settings_api_view(s))
+}
+
+fn api_ui_pref_get(session: Session) -> http.Response needs { std.sys.Fs, std.sys.Env } {
+    http.Response.json(200, ApiUiPref { ui_mode: load_ui_mode(session.user) })
+}
+
+fn api_ui_pref_set(req: http.Request, session: Session) -> http.Response needs { std.sys.Fs, std.sys.Env, std.os.Libc, std.sys.Clock } {
+    if !request_csrf_ok(req, session) {
+        return http.Response.error_json(403, "bad_csrf", "Missing or invalid CSRF token.")
+    }
+    let body = req.body_bytes()
+    let text = try { std.text.from_utf8_slice(body)? } catch {
+        std.Malformed { .. } => return http.Response.error_json(400, "bad_utf8", "request body is not UTF-8"),
+    }
+    let data = try { std.json.decode<ApiUiPrefRequest>(text)? } catch {
+        std.json.Bad { .. } => return http.Response.error_json(400, "bad_json", "request body is not valid JSON"),
+    }
+    let mode = data.ui_mode.trim().clone()
+    if !ui_mode_valid(mode) {
+        return http.Response.error_json(400, "bad_ui_mode", "ui_mode must be classic or desktop")
+    }
+    if !save_ui_mode(session.user, mode) {
+        return http.Response.error_json(500, "ui_pref_write_failed", "Could not save interface preference.")
+    }
+    audit_write("\"event\":\"ui_mode\",\"user\":\"${json_escape(session.user)}\",\"ui_mode\":\"${json_escape(mode)}\"")
+    http.Response.json(200, ApiUiPref { ui_mode: mode })
 }
 
 fn api_branding(kind: str) -> http.Response needs { std.sys.Fs, std.sys.Env } {
@@ -7696,12 +7797,16 @@ pub layer WebApp(): http.App needs { std.sys.Fs, std.sys.Process, std.sys.Clock,
         b.add(.Get, "/api/sandbox/details", 60u32)?
         b.add(.Post, "/api/sandbox/console/read", 58u32)?
         b.add(.Post, "/api/sandbox/console/input", 59u32)?
+        b.add(.Get, "/api/ui-pref", 66u32)?
+        b.add(.Post, "/api/ui-pref", 67u32)?
+        b.add(.Get, "/desktop.js", 68u32)?
+        b.add(.Get, "/desktop.css", 69u32)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(answer) { return answer }
         match req.route_id {
-            0u32 => http.Response.json(200, ApiHealth { ok: true, name: "bloodcp", version: "0.1.0" }),
+            0u32 => http.Response.json(200, ApiHealth { ok: true, name: "bloodcp", version: "0.2.0" }),
             5u32 => asset("index.html", "text/html; charset=utf-8"),
             6u32 => asset("index.html", "text/html; charset=utf-8"),
             7u32 => asset("app.js", "text/javascript; charset=utf-8"),
@@ -7897,6 +8002,16 @@ pub layer WebApp(): http.App needs { std.sys.Fs, std.sys.Process, std.sys.Clock,
                 .None => unauth_response(),
                 .Some(session) => api_sandbox_console_input(req, session),
             },
+            66u32 => match auth_session(auth_state, req) {
+                .None => unauth_response(),
+                .Some(session) => api_ui_pref_get(session),
+            },
+            67u32 => match auth_session(auth_state, req) {
+                .None => unauth_response(),
+                .Some(session) => api_ui_pref_set(req, session),
+            },
+            68u32 => asset("desktop.js", "text/javascript; charset=utf-8"),
+            69u32 => asset("desktop.css", "text/css; charset=utf-8"),
             1u32 => match auth_session(auth_state, req) {
                 .None => unauth_response(),
                 .Some(_) => api_overview(),

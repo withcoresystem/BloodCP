@@ -1,6 +1,6 @@
 # Component licenses
 
-License texts for components bundled or referenced by BloodCP 0.1.0:
+License texts for components bundled or referenced by BloodCP 0.2.0:
 
 | File | Component | License |
 | --- | --- | --- |

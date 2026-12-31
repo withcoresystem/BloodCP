@@ -2,6 +2,9 @@
 (() => {
   'use strict';
 
+  const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+  if (EMBED) document.documentElement.dataset.embed = '1';
+
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -178,6 +181,7 @@
     loggingIn: false,
     page: 'overview',
     theme: localStorage.getItem('bloodcp-theme') === 'light' ? 'light' : 'dark',
+    uiMode: 'desktop',
     overview: null,
     services: null,
     logsSource: 'system',
@@ -424,6 +428,16 @@
       }, !hasChoice, false);
     }
   }
+  async function loadUiPref() {
+    try {
+      const p = await requestJson('/api/ui-pref');
+      state.uiMode = p && p.ui_mode === 'classic' ? 'classic' : 'desktop';
+    } catch (err) {
+      if (err && err.status === 401) return;
+      state.uiMode = state.uiMode === 'classic' ? 'classic' : 'desktop';
+    }
+  }
+
   async function loadFiles(path) {
     if (!state.authenticated) return;
     try {
@@ -622,6 +636,14 @@
       btn.setAttribute('aria-label', label);
       btn.dataset.tooltip = label;
     }
+    if (window.BloodCPDesktop) window.BloodCPDesktop.setTheme(state.theme);
+  }
+  function toggleTheme() {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('bloodcp-theme', state.theme); } catch (_) {}
+    applyTheme();
+    if (termSession && termSession.term) termSession.term.options.theme = xtermTheme();
+    if (sandboxConsole && sandboxConsole.term) sandboxConsole.term.options.theme = xtermTheme();
   }
   function applyBranding(s) {
     if (!s) return;
@@ -1964,14 +1986,8 @@
       if (btn) go(btn.dataset.page);
     });
     $('#refresh').addEventListener('click', () => refreshNow());
-    $('#theme-toggle').addEventListener('click', () => {
-      state.theme = state.theme === 'dark' ? 'light' : 'dark';
-      localStorage.setItem('bloodcp-theme', state.theme);
-      applyTheme();
-      if (termSession.term) termSession.term.options.theme = xtermTheme();
-      if (sandboxConsole.term) sandboxConsole.term.options.theme = xtermTheme();
-    });
-    $('#logout').addEventListener('click', logoutNow);
+    $('#theme-toggle').addEventListener('click', toggleTheme);
+    $('#logout').addEventListener('click', () => logoutNow(''));
     $('#login-form').addEventListener('submit', onLoginSubmit);
     $('#auth-form').addEventListener('submit', onElevateSubmit);
     $('#elev-cancel').addEventListener('click', closeAuthModal);
@@ -2559,6 +2575,15 @@
   }
 
   function showLogin(message = '') {
+    if (EMBED) {
+      if (window.parent !== window) {
+        try { window.parent.postMessage({ type: 'bloodcp:unauthorized' }, location.origin); } catch (_) {}
+      }
+      return;
+    }
+    if (window.BloodCPDesktop) window.BloodCPDesktop.leave();
+    const desk = document.getElementById('desktop');
+    if (desk) desk.hidden = true;
     state.authenticated = false;
     state.csrf = '';
     state.user = '';
@@ -2630,7 +2655,7 @@
       if (totpInput) totpInput.value = '';
       applyAuth(data);
       if (!state.user) state.user = username;
-      await enterApp();
+      await routeAfterLogin();
     } catch (err) {
       loginError.textContent = err.message || 'Sign in failed.';
       if (err.code === 'totp_required' || err.code === 'invalid_totp') {
@@ -2648,13 +2673,13 @@
     }
   }
 
-  async function logoutNow() {
+  async function logoutNow(message = '') {
     try {
       if (state.authenticated) await requestJson('/api/logout', { method: 'POST', body: '{}' });
     } catch (err) {
       if (err.status !== 401) toast('error', 'Sign out request failed', err.message || '');
     }
-    showLogin('');
+    showLogin(typeof message === 'string' ? message : '');
   }
 
   /* --------------------------------------------------------------- overview */
@@ -7176,18 +7201,75 @@
       toast('error', 'Report download failed', err.message || 'request failed');
     }
   }
+  function interfaceCardHtml() {
+    const mode = state.uiMode === 'classic' ? 'classic' : 'desktop';
+    return `<div class="card settings-card" id="interface-card">
+      <div class="card-head">
+        <div class="card-title">Interface</div>
+        <div class="card-sub">Personal workspace layout · saves and signs you out so the choice applies at next sign-in</div>
+      </div>
+      <form id="ui-mode-form" autocomplete="off">
+        <div class="form-grid settings-grid">
+          <label class="login-field"><span>Workspace mode</span>
+            <select id="ui-mode-select">
+              <option value="desktop" ${mode === 'desktop' ? 'selected' : ''}>Desktop — dock and windows (default)</option>
+              <option value="classic" ${mode === 'classic' ? 'selected' : ''}>Classic — sidebar navigation</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-hint">Desktop mode opens each section in a separate window inside a desktop shell. Changing this setting signs you out.</div>
+        <div class="login-error" id="ui-mode-error" role="alert"></div>
+        <div class="form-actions"><button class="btn" type="submit" id="ui-mode-save">Save &amp; sign out</button></div>
+      </form>
+    </div>`;
+  }
+  function bindInterfaceForm() {
+    const form = $('#ui-mode-form');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const select = $('#ui-mode-select');
+      const errEl = $('#ui-mode-error');
+      const btn = $('#ui-mode-save');
+      const mode = select && select.value === 'desktop' ? 'desktop' : 'classic';
+      if (errEl) errEl.textContent = '';
+      if (mode === (state.uiMode === 'classic' ? 'classic' : 'desktop')) {
+        if (errEl) errEl.textContent = 'This workspace mode is already active. Choose the other mode to apply a change.';
+        return;
+      }
+      if (btn) btn.disabled = true;
+      try {
+        const res = await requestJson('/api/ui-pref', { method: 'POST', body: JSON.stringify({ ui_mode: mode }) });
+        state.uiMode = res && res.ui_mode === 'classic' ? 'classic' : 'desktop';
+        const label = state.uiMode === 'desktop' ? 'Desktop' : 'Classic';
+        const msg = `Interface mode saved: ${label}. Sign in again to apply it.`;
+        if (EMBED) {
+          if (window.parent !== window) window.parent.postMessage({ type: 'bloodcp:relogin', message: msg }, location.origin);
+          if (btn) btn.disabled = false;
+        } else {
+          await logoutNow(msg);
+        }
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        if (errEl && err.status !== 401) errEl.textContent = err.message || 'Could not save interface mode.';
+      }
+    });
+  }
   function renderSettings() {
     const view = $('#view');
     if (!state.admin) {
-      view.innerHTML = `<div class="alert danger">${icon('alert')}<div><div class="alert-title">Administrator access required</div><div class="alert-desc">Settings are restricted to accounts in an administrative group.</div></div></div>`;
+      view.innerHTML = `<div class="settings-page">${interfaceCardHtml()}<div class="alert danger">${icon('alert')}<div><div class="alert-title">Administrator access required</div><div class="alert-desc">The remaining settings are restricted to accounts in an administrative group.</div></div></div>`;
+      bindInterfaceForm();
       return;
     }
     if (state.settingsError) {
-      view.innerHTML = `<div class="alert danger">${icon('alert')}<div><div class="alert-title">Could not load settings</div><div class="alert-desc">${esc(state.settingsError)}</div></div></div>`;
+      view.innerHTML = `<div class="settings-page">${interfaceCardHtml()}<div class="alert danger">${icon('alert')}<div><div class="alert-title">Could not load settings</div><div class="alert-desc">${esc(state.settingsError)}</div></div></div>`;
+      bindInterfaceForm();
       return;
     }
     if (!state.settings) { view.innerHTML = loadingHtml('Loading settings…'); return; }
     const s = state.settings;
+    const interfaceCard = interfaceCardHtml();
     const notify = String(Number(s.notification_timeout_ms || 2000) / 1000);
     const pam = state.pam;
     const pamError = pam && pam.error ? pam.error : '';
@@ -7203,6 +7285,7 @@
     }).join('');
     view.innerHTML = `
       <div class="settings-page">
+        ${interfaceCard}
         <div class="card settings-card">
           <div class="card-head">
             <div class="card-title">Session &amp; interface</div>
@@ -7528,6 +7611,7 @@
         if (ok) doResourceAction('report', `report:${id}`, 'report-delete', 'Delete report');
       }));
     }
+    bindInterfaceForm();
     bindResourceButtons(view);
   }
 
@@ -9503,11 +9587,16 @@
   }
 
   /* ---------------------------------------------------------------- terminal */
-  const initialTermFont = Number(localStorage.getItem('bloodcp-term-font'));
+  const DESKTOP_TERM_COLS = 110;
+  const DESKTOP_TERM_ROWS = 27;
+  const DESKTOP_TERM_FONT = 14;
+  const CLASSIC_TERM_FONT = 13;
+  const termFontKey = EMBED ? 'bloodcp-term-font-desktop' : 'bloodcp-term-font';
+  const initialTermFont = Number(localStorage.getItem(termFontKey));
   const termSession = {
     id: '', term: null, fit: null, pollTimer: 0, polling: false, queue: Promise.resolve(),
     host: null, resizeObs: null, disposed: false,
-    fontSize: (Number.isFinite(initialTermFont) && initialTermFont >= 8 && initialTermFont <= 28) ? initialTermFont : 13,
+    fontSize: (Number.isFinite(initialTermFont) && initialTermFont >= 8 && initialTermFont <= 28) ? initialTermFont : (EMBED ? DESKTOP_TERM_FONT : CLASSIC_TERM_FONT),
   };
   function updateTermFontControls() {
     const label = $('#term-font-size');
@@ -9518,9 +9607,10 @@
     if (inc) inc.disabled = termSession.fontSize >= 28;
   }
   function setTermFontSize(size) {
-    const next = Math.max(8, Math.min(28, Math.round(Number(size) || 13)));
+    const fallback = EMBED ? DESKTOP_TERM_FONT : CLASSIC_TERM_FONT;
+    const next = Math.max(8, Math.min(28, Math.round(Number(size) || fallback)));
     termSession.fontSize = next;
-    try { localStorage.setItem('bloodcp-term-font', String(next)); } catch (_) {}
+    try { localStorage.setItem(termFontKey, String(next)); } catch (_) {}
     if (termSession.term) {
       termSession.term.options.fontSize = next;
       try { if (termSession.fit) termSession.fit.fit(); } catch (_) {}
@@ -9590,6 +9680,16 @@
     const el = $('#term-dims');
     if (el && termSession.term) el.textContent = `${termSession.term.cols} × ${termSession.term.rows}`;
   }
+  function sendTerminalClose(id) {
+    if (!id || !state.authenticated || !state.csrf) return;
+    try {
+      fetch('/api/terminal/close', {
+        method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf },
+        body: JSON.stringify({ id }),
+      }).catch(() => {});
+    } catch (_) { /* unload path */ }
+  }
   function teardownTerminal(sendClose) {
     const id = termSession.id;
     if (termSession.pollTimer) { clearInterval(termSession.pollTimer); termSession.pollTimer = 0; }
@@ -9600,10 +9700,11 @@
     termSession.id = '';
     termSession.polling = false;
     termSession.queue = Promise.resolve();
-    if (id && sendClose && state.authenticated) {
-      requestJson('/api/terminal/close', { method: 'POST', body: JSON.stringify({ id }) }).catch(() => {});
-    }
+    if (id && sendClose && state.authenticated) sendTerminalClose(id);
   }
+  window.addEventListener('pagehide', () => {
+    if (state.page === 'terminal' && termSession.id) teardownTerminal(true);
+  });
   function handleTermEnded(message) {
     if (termSession.pollTimer) { clearInterval(termSession.pollTimer); termSession.pollTimer = 0; }
     termSession.id = '';
@@ -9638,18 +9739,23 @@
     }
     if (state.page !== 'terminal' || !$('#term-host')) return;
     termSession.disposed = false;
-    const term = new window.Terminal({
+    const termOptions = {
       cursorBlink: true,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace',
       fontSize: termSession.fontSize,
       lineHeight: 1.25,
       scrollback: 3000,
       theme: xtermTheme(),
-    });
+    };
+    if (EMBED) {
+      termOptions.cols = DESKTOP_TERM_COLS;
+      termOptions.rows = DESKTOP_TERM_ROWS;
+    }
+    const term = new window.Terminal(termOptions);
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(host);
-    try { fit.fit(); } catch (_) {}
+    if (!EMBED) { try { fit.fit(); } catch (_) {} }
     termSession.term = term;
     termSession.fit = fit;
     termSession.host = host;
@@ -9690,7 +9796,9 @@
       if (!id) return;
       requestJson('/api/terminal/resize', { method: 'POST', body: JSON.stringify({ id, cols, rows }) }).catch(() => {});
     });
+    let skipFirstResize = EMBED;
     termSession.resizeObs = new ResizeObserver(() => {
+      if (skipFirstResize) { skipFirstResize = false; return; }
       if (termSession.fit && termSession.term) { try { termSession.fit.fit(); } catch (_) {} setTermDims(); }
     });
     termSession.resizeObs.observe(host);
@@ -9742,7 +9850,7 @@
       </div>`;
     $('#term-font-dec').addEventListener('click', () => setTermFontSize(termSession.fontSize - 1));
     $('#term-font-inc').addEventListener('click', () => setTermFontSize(termSession.fontSize + 1));
-    $('#term-font-reset').addEventListener('click', () => setTermFontSize(13));
+    $('#term-font-reset').addEventListener('click', () => setTermFontSize(EMBED ? DESKTOP_TERM_FONT : CLASSIC_TERM_FONT));
     $('#term-reset').addEventListener('click', resetTerminal);
     $('#term-close').addEventListener('click', closeTerminal);
     updateTermFontControls();
@@ -10678,6 +10786,12 @@
 
   async function go(page) {
     if (!PAGES[page] || page === state.page || !state.authenticated) return;
+    if (EMBED) {
+      if (window.parent !== window) {
+        try { window.parent.postMessage({ type: 'bloodcp:open-page', page }, location.origin); } catch (_) {}
+      }
+      return;
+    }
     if (state.page === 'terminal') teardownTerminal(true);
     if (state.page === 'vms') stopVmPolling();
     if (state.page === 'sandbox') { closeSandboxConsole(); closeSandboxDetails(); closeSandboxTemplatesModal(); closeSandboxCreateModal(); closeSandboxResizeModal(); }
@@ -10722,7 +10836,7 @@
       await loadSelinux();
       renderSelinux();
     } else if (page === 'settings') {
-      await Promise.all([loadSettings(), loadPam(), loadReport()]);
+      await Promise.all([loadSettings(), loadPam(), loadReport(), loadUiPref()]);
       renderSettings();
     } else if (page === 'users') {
       await loadUsers();
@@ -10752,7 +10866,7 @@
       else if (state.page === 'files') { await loadFiles(state.filesPath || ''); if (state.admin) await Promise.all([loadShares(), loadBackup()]); renderFiles(); }
       else if (state.page === 'containers') { await loadContainers(); renderContainers(); }
       else if (state.page === 'selinux') { await loadSelinux(); renderSelinux(); }
-      else if (state.page === 'settings') { await Promise.all([loadSettings(), loadPam(), loadReport()]); renderSettings(); }
+      else if (state.page === 'settings') { await Promise.all([loadSettings(), loadPam(), loadReport(), loadUiPref()]); renderSettings(); }
       else if (state.page === 'users') { await loadUsers(); renderUsers(); }
       else if (state.page === 'audit') { await loadAudit(); renderAudit(); }
     } finally {
@@ -10798,6 +10912,9 @@
   }
 
   async function enterApp() {
+    if (window.BloodCPDesktop) window.BloodCPDesktop.leave();
+    const desk = document.getElementById('desktop');
+    if (desk) desk.hidden = true;
     $('#login').hidden = true;
     $('#app').hidden = false;
     const initial = (location.hash || '').replace('#', '');
@@ -10818,7 +10935,7 @@
     if (state.page === 'files') { await loadFiles(state.filesPath || ''); if (state.admin) await Promise.all([loadShares(), loadBackup()]); renderFiles(); }
     if (state.page === 'containers') { await loadContainers(); renderContainers(); }
     if (state.page === 'selinux') { await loadSelinux(); renderSelinux(); }
-    if (state.page === 'settings') { await Promise.all([loadSettings(), loadPam(), loadReport()]); renderSettings(); }
+    if (state.page === 'settings') { await Promise.all([loadSettings(), loadPam(), loadReport(), loadUiPref()]); renderSettings(); }
     if (state.page === 'users') { await loadUsers(); renderUsers(); }
     if (state.page === 'audit') { await loadAudit(); renderAudit(); }
     $('#view').scrollTop = 0;
@@ -10828,7 +10945,60 @@
     pollTimer = setInterval(poll, 3000);
   }
 
+  async function enterDesktop() {
+    if (window.BloodCPDesktop) window.BloodCPDesktop.leave();
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
+    teardownTerminal(false);
+    stopVmPolling();
+    $('#login').hidden = true;
+    $('#app').hidden = true;
+    const host = (state.settings && state.settings.hostname) || (document.querySelector('#login-host') && document.querySelector('#login-host').textContent) || location.hostname;
+    window.BloodCPDesktop.enter({
+      user: state.user,
+      theme: state.theme,
+      hostname: host,
+      hooks: { logout: () => logoutNow(''), toggleTheme },
+    });
+  }
+
+  async function routeAfterLogin() {
+    await loadUiPref();
+    if (!state.authenticated) return;
+    const canDesktop = state.uiMode === 'desktop' && !EMBED && window.innerWidth >= 960 && typeof window.BloodCPDesktop === 'object';
+    if (canDesktop) await enterDesktop();
+    else await enterApp();
+  }
+
+  let messagesBound = false;
+  function bindWindowMessages() {
+    if (messagesBound) return;
+    messagesBound = true;
+    window.addEventListener('message', async (ev) => {
+      if (ev.origin !== location.origin) return;
+      const d = ev.data || {};
+      if (typeof d.type !== 'string') return;
+      if (EMBED) {
+        if (d.type === 'bloodcp:theme') {
+          state.theme = d.theme === 'light' ? 'light' : 'dark';
+          applyTheme();
+          if (termSession && termSession.term) termSession.term.options.theme = xtermTheme();
+          if (sandboxConsole && sandboxConsole.term) sandboxConsole.term.options.theme = xtermTheme();
+        }
+        return;
+      }
+      if (d.type === 'bloodcp:open-page') {
+        if (window.BloodCPDesktop && window.BloodCPDesktop.isActive()) window.BloodCPDesktop.openPage(String(d.page || ''));
+      } else if (d.type === 'bloodcp:relogin') {
+        if (state.authenticated) await logoutNow(typeof d.message === 'string' ? d.message : '');
+      } else if (d.type === 'bloodcp:unauthorized') {
+        const desk = document.getElementById('desktop');
+        if (desk && !desk.hidden) showLogin('Your session has expired. Sign in again.');
+      }
+    });
+  }
+
   async function boot() {
+    bindWindowMessages();
     await loadPublicSettings();
     applyTheme();
     buildChrome();
@@ -10837,7 +11007,7 @@
       const data = await requestJson('/api/session');
       if (data && data.authenticated) {
         applyAuth(data);
-        await enterApp();
+        await routeAfterLogin();
         return;
       }
     } catch (err) {

@@ -7,6 +7,7 @@
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/desktop.css">
 </head>
 <body>
 <div class="login" id="login" hidden>
@@ -88,6 +89,50 @@
       <button class="icon-btn float-btn" id="info-toggle" type="button" aria-label="Page information" aria-expanded="false" data-tooltip="Page information">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
       </button>
+    </div>
+  </div>
+</div>
+
+<div class="desktop" id="desktop" hidden>
+  <header class="desk-topbar">
+    <div class="desk-topbar-left">
+      <img class="brand-mark" src="/favicon.svg" alt="">
+      <div class="desk-brand-text">
+        <span class="desk-brand-name">BloodCP</span>
+        <span class="desk-brand-host" id="desk-host">…</span>
+      </div>
+    </div>
+    <div class="desk-topbar-center">
+      <button class="desk-top-btn" id="desk-launcher-btn" type="button" aria-label="Open applications" title="Applications (Ctrl+K)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>Applications</span>
+      </button>
+      <span class="desk-clock" id="desk-clock">--:--</span>
+    </div>
+    <div class="desk-topbar-right">
+      <span class="desk-user" id="desk-user"></span>
+      <button class="desk-icon-btn" id="desk-theme-btn" type="button" aria-label="Switch theme" title="Switch theme"></button>
+      <button class="desk-icon-btn desk-danger" id="desk-logout-btn" type="button" aria-label="Sign out" title="Sign out"></button>
+    </div>
+  </header>
+  <div class="desk-wallpaper" aria-hidden="true">
+    <span class="desk-wallpaper-orb orb-a"></span>
+    <span class="desk-wallpaper-orb orb-b"></span>
+    <div class="desk-greeting"><span class="desk-greeting-title">BloodCP</span><span class="desk-greeting-sub">server console</span></div>
+  </div>
+  <div class="desk-stage" id="desk-stage">
+    <div class="desk-windows" id="desk-windows"></div>
+  </div>
+  <nav class="desk-dock" id="desk-dock" aria-label="Applications"></nav>
+  <div class="desk-launcher" id="desk-launcher" hidden>
+    <div class="desk-launcher-panel" role="dialog" aria-modal="true" aria-label="Applications">
+      <div class="desk-launcher-head">
+        <label class="desk-launcher-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4-4"/></svg>
+          <input id="desk-launcher-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search applications">
+        </label>
+      </div>
+      <div class="desk-launcher-grid" id="desk-launcher-grid"></div>
     </div>
   </div>
 </div>
@@ -1734,6 +1779,7 @@
 </div>
 
 <div class="toasts" id="toasts" aria-live="assertive"></div>
+<script src="/desktop.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

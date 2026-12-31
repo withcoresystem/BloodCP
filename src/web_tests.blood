@@ -566,3 +566,11 @@ test "report and notification validation" {
     assert !safe_report_printable("bad\tprefix", 64u64, true)
     assert safe_printable_ascii("smtp.office365.com", 253u64, false)
 }
+
+test "UI mode preference validation accepts classic and desktop only" {
+    assert ui_mode_valid("classic")
+    assert ui_mode_valid("desktop")
+    assert !ui_mode_valid("")
+    assert !ui_mode_valid("Desktop")
+    assert !ui_mode_valid("windowed")
+}
